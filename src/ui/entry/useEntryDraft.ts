@@ -3,7 +3,7 @@ import { live, repo, type EntryDraft } from '../../data/repo';
 import { computeStatus, type AppStatus } from '../../workout/status';
 import { buildPrefill, type ExerciseHint } from '../../workout/prefill';
 import { newPRs, type PRKey } from '../../workout/records';
-import { arrange, blockKey, mergeSame, sessionOf } from '../../workout/sessions';
+import { blockKey, mergeSame, sessionOf, unwrap, wrap } from '../../workout/sessions';
 import { lastResult } from '../../workout/lookup';
 import { lastHint } from '../../workout/quickAdd';
 import { onPageHide } from '../../platform/lifecycle';
@@ -66,8 +66,12 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
   const prefillFor = useCallback(
     (routineId: string | null, deload: boolean) => {
       const routine = routinesQ?.find((r) => r.id === routineId);
-      if (!routine || routine.kind === 'rest' || !settingsQ || !entriesQ) return { sessions: undefined, exercises: [], hints: {} };
-      return { sessions: undefined, ...buildPrefill({ routine, exercises, entries: entriesQ, date, deload, settings: settingsQ }) };
+      if (!routine || routine.kind === 'rest' || !settingsQ || !entriesQ) return { sessions: wrap(undefined, []).sessions, exercises: [], hints: {} };
+      const filled = buildPrefill({ routine, exercises, entries: entriesQ, date, deload, settings: settingsQ });
+      const { sessions, items } = wrap(filled.sessions, filled.exercises);
+      // 기본 세션에 넣으면서 바뀐 키에 맞춘다 (운동 순서는 그대로)
+      const hints = Object.fromEntries(items.map((b) => [blockKey(b), filled.hints[blockKey(b)] ?? filled.hints[b.exerciseId]]));
+      return { sessions, exercises: items, hints };
     },
     [routinesQ, settingsQ, entriesQ, exercises, date],
   );
@@ -77,8 +81,8 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
     if (!loaded || initialized) return;
     const existing = entriesQ!.find((e) => e.date === date);
     if (existing && (existing.routineId !== null || existing.exercises.length > 0 || existing.sessions?.length)) {
-      setDraft({ date, routineId: existing.routineId, isDeload: existing.isDeload, memo: existing.memo,
-        sessions: existing.sessions, exercises: mergeSame(arrange(existing.sessions, existing.exercises)) });
+      const { sessions, items } = wrap(existing.sessions, existing.exercises);
+      setDraft({ date, routineId: existing.routineId, isDeload: existing.isDeload, memo: existing.memo, sessions, exercises: mergeSame(items) });
       setDirty(true);
       setsTouched.current = true;
     } else {
@@ -96,8 +100,9 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
     pending.current = false;
     const d = draftRef.current;
     const isRest = routinesRef.current.find((r) => r.id === d.routineId)?.kind === 'rest';
+    const slim = unwrap(d.sessions, d.exercises);
     // 확정 전에는 미리 채운 루틴·운동을 저장하지 않는다 (메모만). 휴식 날은 디로드 표시를 남기지 않는다
-    const toSave = dirtyRef.current ? (isRest ? { ...d, isDeload: false } : d) : { ...d, routineId: null, isDeload: false, exercises: [], sessions: undefined };
+    const toSave = dirtyRef.current ? (isRest ? { ...d, isDeload: false, exercises: [], sessions: undefined } : { ...d, sessions: slim.sessions, exercises: slim.items }) : { ...d, routineId: null, isDeload: false, exercises: [], sessions: undefined };
     try {
       await repo.saveEntry(toSave);
       setSaveError(false);
@@ -131,7 +136,7 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
   }, [scheduleSave]);
 
   const selectRoutine = useCallback((id: string | null) => {
-    if (setsTouched.current && (draftRef.current.exercises.length > 0 || draftRef.current.sessions?.length) &&
+    if (setsTouched.current && (draftRef.current.exercises.length > 0 || unwrap(draftRef.current.sessions, []).sessions) &&
       !window.confirm('루틴을 바꾸면 지금 적은 운동이 지난 기록으로 바뀝니다. 바꿀까요?')) return;
     const { sessions, exercises: filled } = prefillFor(id, draftRef.current.isDeload);
     const next = { ...draftRef.current, routineId: id, sessions, exercises: filled };

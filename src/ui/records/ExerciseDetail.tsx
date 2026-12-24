@@ -48,7 +48,7 @@ export function ExerciseDetail(p: { exercise: Exercise; entries: Entry[]; routin
           const what = e.exercises.filter((b) => b.exerciseId === p.exercise.id).map((b) => {
             const s = sessionOf(e.sessions, b);
             const text = summarizeBlock(p.exercise, b.sets, s?.mode === 'rounds' ? s.rounds : undefined);
-            return s ? `${SESSION_LABEL[s.kind]} ${text}` : text;
+            return s && s.kind !== 'general' ? `${SESSION_LABEL[s.kind]} ${text}` : text;
           }).join(' / ');
           return (
             <li key={e.id}>

@@ -30,9 +30,11 @@ export function summarizeSets(ex: Exercise, sets: WorkoutSet[]): string {
 
 /** 라운드로 적은 세트면 "5라운드 · 16kg × 15", 아니면 세트별 요약 */
 export function summarizeBlock(ex: Exercise, sets: WorkoutSet[], rounds?: number): string {
-  if (!rounds) return summarizeSets(ex, sets);
-  const one = summarizeSets(ex, sets.filter((s) => !s.isWarmup).slice(0, 1));
-  return one && `${rounds}라운드 · ${one}`;
+  if (!rounds || rounds === 1) return summarizeSets(ex, sets);
+  const work = sets.filter((s) => !s.isWarmup);
+  const same = work.every((s) => s.reps === work[0].reps && s.durationSec === work[0].durationSec);
+  const text = summarizeSets(ex, same ? work.slice(0, 1) : work);
+  return text && `${rounds}라운드 · ${text}`;
 }
 
 /** "지난번: 80kg × 8,8,8 (12/10)" */

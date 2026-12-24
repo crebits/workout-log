@@ -1,7 +1,7 @@
 import type { Entry, EntryExercise, Exercise, ISODate, Routine, Session, Settings, WorkoutSet } from '../types';
 import { decideProgression, type Range } from '../core/progression';
 import { findLast } from './lookup';
-import { arrange, blockKey, DEFAULT_ROUNDS, progresses, sessionOf, toRounds } from './sessions';
+import { applyReps, arrange, blockKey, DEFAULT_ROUNDS, follows, progresses, resizeReps, sessionOf, toRounds } from './sessions';
 import { countOf, measureOf, toMeasure, withCount, type Measure } from './measure';
 
 export interface ExerciseHint {
@@ -20,8 +20,12 @@ export function buildPrefill(a: {
   const hints: Record<string, ExerciseHint> = {};
   const deloads = (s: Session | undefined) => a.deload && s?.kind !== 'warmup';
   // 라운드 수는 늘 루틴에 적힌 수로 시작한다. 디로드면 세트처럼 줄인다
-  const sessions = a.routine.sessions?.map((s): Session => (s.mode === 'rounds' && deloads(s)
-    ? { ...s, rounds: Math.max(1, Math.ceil((s.rounds ?? DEFAULT_ROUNDS) * a.settings.deloadSetRatio)) } : { ...s }));
+  const sessions = a.routine.sessions?.map((s): Session => {
+    if (s.mode !== 'rounds') return { ...s };
+    const full = s.rounds ?? DEFAULT_ROUNDS;
+    const rounds = deloads(s) ? Math.max(1, Math.ceil(full * a.settings.deloadSetRatio)) : full;
+    return { ...s, rounds, ...(s.reps ? { reps: resizeReps(s.reps, rounds) } : {}) };
+  });
 
   // 같은 자리에 같은 운동이 두 번 있으면 하나만 채운다
   const items = arrange(sessions, [...a.routine.items].sort((x, y) => x.order - y.order))
@@ -30,8 +34,13 @@ export function buildPrefill(a: {
   const exercises = items.map((item, order): EntryExercise => {
     const ex = a.exercises.get(item.exerciseId);
     const session = sessionOf(sessions, item);
-    const at = { exerciseId: item.exerciseId, ...(session ? { sessionId: session.id } : {}), order };
-    const fit = (sets: WorkoutSet[]) => (session?.mode === 'rounds' ? toRounds(sets, session.rounds ?? DEFAULT_ROUNDS) : sets);
+    const at = { exerciseId: item.exerciseId, ...(session ? { sessionId: session.id } : {}), ...(item.ownReps ? { ownReps: true } : {}), order };
+    const shared = follows(ex, item, session);
+    const fit = (sets: WorkoutSet[]) => {
+      if (session?.mode !== 'rounds') return sets;
+      const fitted = toRounds(sets, session.rounds ?? DEFAULT_ROUNDS, ex?.type === 'cardio');
+      return shared ? applyReps(fitted, session.reps!) : fitted;
+    };
     const found = findLast(a.entries, item.exerciseId, a.date, { routineId: a.routine.id, session });
     // 단위를 바꾼 운동이면 옛 세트의 다른 단위 값은 비우고 가져온다
     const lastSets = found ? found.blocks.flatMap((b) => b.sets)
@@ -50,7 +59,8 @@ export function buildPrefill(a: {
 
     // 올릴 차례는 같은 루틴·같은 자리의 지난번 기록일 때만 판단한다 (스펙 6.3)
     // 이후 기록이면 올릴 차례를 판단하지 않는다 (앞날 기록으로 무게를 올리면 안 되므로)
-    const judge = !found!.after && found!.sameSlot && progresses(session?.kind) && progresses(found!.session?.kind);
+    // 공통 횟수(21-15-9)를 따르는 운동은 횟수가 정해져 있어 판단하지 않는다
+    const judge = !shared && !found!.after && found!.sameSlot && progresses(session?.kind) && progresses(found!.session?.kind);
     if (judge && ex?.type === 'weight' && working.length > 0) {
       const res = decideProgression(working.map((s) => ({ load: s.weightKg ?? null, value: countOf(m, s) ?? 0 })), range, ex.incrementKg);
       hint.ready = res.ready;

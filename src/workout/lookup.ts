@@ -1,9 +1,9 @@
 import type { Entry, EntryExercise, ISODate, Routine, Session, SessionKind } from '../types';
 import { compareISO } from '../lib/date';
-import { formatResult, sessionOf } from './sessions';
+import { formatResult, sessionOf, slotId } from './sessions';
 
 /** 지난번 기록을 어디에 채울지. 모두 없으면 루틴·세션과 상관없이 찾는다 */
-export interface Target { routineId?: string; session?: Pick<Session, 'id' | 'kind'> }
+export interface Target { routineId?: string; session?: Pick<Session, 'id' | 'kind'> & { mode?: Session['mode'] } }
 
 export interface Found {
   entry: Entry;
@@ -17,13 +17,13 @@ export interface Found {
 
 type Hit = Pick<Found, 'blocks' | 'session'>;
 
-const PICK_ORDER: (SessionKind | undefined)[] = [undefined, 'strength', 'superset'];
+const PICK_ORDER: SessionKind[] = ['general', 'strength', 'superset'];
 
-/** 그 운동이 여러 세션에 있으면 섞지 않고 하나만 고른다: 세션 없음 → 스트렝스 → 슈퍼세트 → 나머지. 워밍업은 뺀다 */
+/** 그 운동이 여러 세션에 있으면 섞지 않고 하나만 고른다: 기본 세션 → 스트렝스 → 슈퍼세트 → 나머지. 워밍업은 뺀다 */
 export function pickBlocks(e: Entry, exerciseId: string, allowWarmup = false): Hit | undefined {
   const all = e.exercises.filter((b) => b.exerciseId === exerciseId).map((b) => ({ b, s: sessionOf(e.sessions, b) }))
     .filter(({ s }) => allowWarmup || s?.kind !== 'warmup');
-  const rank = (k: SessionKind | undefined) => { const i = PICK_ORDER.indexOf(k); return i < 0 ? PICK_ORDER.length : i; };
+  const rank = (k: SessionKind | undefined) => { const i = PICK_ORDER.indexOf(k ?? 'general'); return i < 0 ? PICK_ORDER.length : i; };
   const best = [...all].sort((x, y) => rank(x.s?.kind) - rank(y.s?.kind))[0];
   return best && { blocks: all.filter(({ s }) => s?.id === best.s?.id).map(({ b }) => b), session: best.s };
 }
@@ -42,9 +42,10 @@ function rules(exerciseId: string, t: Target): { sameSlot: boolean; hit(e: Entry
     ];
   }
   return [
-    { sameSlot: true, hit: (e) => (same(e) ? where(e, (s) => s?.id === session.id) : undefined) },
+    { sameSlot: true, hit: (e) => (same(e) ? where(e, (s) => slotId(s) === session.id) : undefined) },
     { sameSlot: true, hit: (e) => (same(e) ? where(e, (s) => !s) : undefined) },
-    { sameSlot: false, hit: (e) => where(e, (s) => s?.kind === session.kind) },
+    // 기본 세션은 종류를 정하지 않은 것이라 세션과 상관없이 가장 최근 기록을 쓴다
+    ...(session.kind === 'general' ? [] : [{ sameSlot: false, hit: (e: Entry) => where(e, (s) => s?.kind === session.kind) }]),
     { sameSlot: false, hit: (e) => pickBlocks(e, exerciseId, session.kind === 'warmup') },
   ];
 }

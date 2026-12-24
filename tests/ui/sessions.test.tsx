@@ -23,9 +23,10 @@ const open = (date = DAY) => render(<EntryModal date={date} onClose={() => {}} /
 const saved = async (date = DAY) => (await repo.getEntry(date))!;
 const save = (p: Partial<Parameters<typeof repo.saveEntry>[0]>) => repo.saveEntry({ date: DAY, routineId: null, isDeload: false, memo: '', exercises: [], ...p });
 const addSession = async (kind: string) => fireEvent.change(await screen.findByLabelText('세션 추가'), { target: { value: kind } });
-const pick = async (name: string) => {
-  fireEvent.change(await screen.findByLabelText('운동 추가'), { target: { value: name } });
-  fireEvent.click(await screen.findByRole('option', { name }));
+const pick = async (name: string, session = '1. 운동') => {
+  const s = within(await screen.findByRole('region', { name: session }));
+  fireEvent.change(s.getByLabelText('운동 추가'), { target: { value: name } });
+  fireEvent.click(await s.findByRole('option', { name }));
   return screen.findByRole('group', { name: `${name} 추가` });
 };
 const strengthDay = (sets = [w(80, 8), w(80, 7)]) => save({ sessions: [S, C], exercises: [
@@ -36,16 +37,16 @@ const strengthDay = (sets = [w(80, 8), w(80, 7)]) => save({ sessions: [S, C], ex
 test('세션을 추가하고 운동을 넣으면 그 세션에 라운드 수만큼 저장된다', async () => {
   open();
   await addSession('circuit');
-  const g = await pick('푸시업');
+  const g = await pick('푸시업', '2. 서킷');
   expect(within(g).queryByLabelText('세트 수')).toBeNull();
   fireEvent.change(within(g).getByLabelText('횟수'), { target: { value: '12' } });
   fireEvent.click(within(g).getByRole('button', { name: '추가' }));
-  fireEvent.change(await screen.findByLabelText('1. 서킷 라운드 수'), { target: { value: '5' } });
+  fireEvent.change(await screen.findByLabelText('2. 서킷 라운드 수'), { target: { value: '5' } });
   await waitFor(async () => {
     const e = await saved();
-    expect(e.sessions).toMatchObject([{ kind: 'circuit', mode: 'rounds', rounds: 5 }]);
+    expect(e.sessions).toMatchObject([{ kind: 'general' }, { kind: 'circuit', mode: 'rounds', rounds: 5 }]);
     expect(e.exercises).toHaveLength(1);
-    expect(e.exercises[0]).toMatchObject({ sessionId: e.sessions![0].id });
+    expect(e.exercises[0]).toMatchObject({ sessionId: e.sessions![1].id });
     expect(e.exercises[0].sets.map((s) => s.reps)).toEqual([12, 12, 12, 12, 12]);
   });
 });
@@ -64,8 +65,8 @@ test('라운드 줄의 값을 고치면 모든 라운드가 바뀌고, 세트별
   });
 });
 
-test('세트 값이 다르면 라운드로 바꾸기 전에 확인하고, 취소하면 그대로다', async () => {
-  await strengthDay();
+test('무게가 다르면 라운드로 바꾸기 전에 확인하고, 취소하면 그대로다', async () => {
+  await strengthDay([w(80, 8), w(75, 7)]);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   open();
   const seg = await screen.findByRole('radiogroup', { name: '1. 스트렝스 입력 방식' });
@@ -77,12 +78,12 @@ test('세트 값이 다르면 라운드로 바꾸기 전에 확인하고, 취소
   await waitFor(async () => {
     const e = await saved();
     expect(e.sessions![0]).toMatchObject({ mode: 'rounds', rounds: 2 });
-    expect(e.exercises[0].sets).toEqual([w(80, 8), w(80, 8)]);
+    expect(e.exercises[0].sets).toEqual([w(80, 8), w(80, 7)]);
   });
 });
 
 test('운동을 라운드 세션으로 옮기면 확인 후 라운드 수에 맞춘다', async () => {
-  await strengthDay();
+  await strengthDay([w(80, 8), w(75, 7)]);
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   open();
   fireEvent.change(await screen.findByLabelText('벤치프레스 세션'), { target: { value: 'c' } });
@@ -93,7 +94,7 @@ test('운동을 라운드 세션으로 옮기면 확인 후 라운드 수에 맞
   await waitFor(async () => {
     const b = (await saved()).exercises.find((x) => x.exerciseId === bench.id)!;
     expect(b.sessionId).toBe('c');
-    expect(b.sets).toEqual([w(80, 8), w(80, 8), w(80, 8)]);
+    expect(b.sets).toEqual([w(80, 8), w(80, 7), w(80, 7)]);
   });
 });
 
@@ -103,10 +104,9 @@ test('같은 운동이 이미 있는 세션으로는 옮길 수 없다', async (
   open();
   const sel = await screen.findByLabelText('벤치프레스 세션');
   expect(within(sel).getByRole('option', { name: '2. 서킷' })).toBeDisabled();
-  expect(within(sel).getByRole('option', { name: '세션 없음' })).toBeEnabled();
 });
 
-test('세션 빼기는 확인을 받고 운동도 함께 뺀다. 마지막 세션까지 빼면 저장된 세션도 없다', async () => {
+test('세션 빼기는 확인을 받고 운동도 함께 뺀다. 마지막 세션까지 빼면 빈 기본 세션이 남는다', async () => {
   await strengthDay();
   await save({ ...(await saved()), memo: '메모' });
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
@@ -121,6 +121,7 @@ test('세션 빼기는 확인을 받고 운동도 함께 뺀다. 마지막 세�
     expect(e.exercises).toEqual([]);
     expect(e.sessions).toBeUndefined();
   });
+  expect(screen.getByRole('region', { name: '1. 운동' })).toBeInTheDocument();
 });
 
 test('세션 순서를 바꾸면 운동 저장 순서도 따라간다', async () => {
@@ -156,10 +157,10 @@ test('운동 없이 세션만 있는 일지도 다시 열린다', async () => {
   expect(await screen.findByRole('heading', { name: '1. 스트렝스' })).toBeInTheDocument();
 });
 
-test('없는 세션을 가리키는 운동은 세션 없음에 보인다', async () => {
+test('없는 세션을 가리키는 운동은 기본 세션에 보인다', async () => {
   await save({ sessions: [S], exercises: [{ exerciseId: bench.id, sessionId: 'gone', order: 0, sets: [w(80, 8)] }] });
   open();
-  expect(within(await screen.findByRole('region', { name: '세션 없음' })).getByLabelText('1세트 무게')).toHaveValue('80');
+  expect(within(await screen.findByRole('region', { name: '1. 운동' })).getByLabelText('1세트 무게')).toHaveValue('80');
 });
 
 test('디로드 중 루틴을 덮어써도 줄인 라운드 수와 메트콘 결과는 남지 않는다', async () => {
@@ -185,16 +186,16 @@ test('루틴 편집에서 세션을 만들고 같은 운동을 두 세션에 넣
   render(<RoutinesScreen />);
   fireEvent.click(await screen.findByRole('button', { name: 'R 편집' }));
   await addSession('circuit');
-  fireEvent.change(await screen.findByLabelText('운동 추가'), { target: { value: '벤치프레스' } });
-  fireEvent.click(await screen.findByRole('option', { name: '벤치프레스' }));
-  const circuit = await screen.findByRole('region', { name: '1. 서킷' });
+  const circuit = await screen.findByRole('region', { name: '2. 서킷' });
+  fireEvent.change(within(circuit).getByLabelText('운동 추가'), { target: { value: '벤치프레스' } });
+  fireEvent.click(await within(circuit).findByRole('option', { name: '벤치프레스' }));
   expect(within(circuit).getByText('벤치프레스')).toBeInTheDocument();
   expect(within(circuit).queryByLabelText('벤치프레스 목표 최소')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '루틴 저장' }));
   await waitFor(async () => {
     const r = (await repo.listRoutines())[0];
-    expect(r.sessions).toMatchObject([{ kind: 'circuit', mode: 'rounds', rounds: 3 }]);
-    expect(r.items.map((i) => i.sessionId)).toEqual([undefined, r.sessions![0].id]);
+    expect(r.sessions).toMatchObject([{ kind: 'general' }, { kind: 'circuit', mode: 'rounds', rounds: 3 }]);
+    expect(r.items.map((i) => i.sessionId)).toEqual(['base', r.sessions![1].id]);
     expect(r.items[0]).toMatchObject({ targetRepsMin: 6, targetRepsMax: 8 });
   });
 });
@@ -217,18 +218,15 @@ describe('검토에서 찾은 문제', () => {
     await waitFor(async () => expect((await saved()).exercises.flatMap((b) => b.sets)).toEqual([w(85, 8), w(60, 12), w(60, 11)]));
   });
 
-  test('추가할 값을 적는 중에 다른 운동을 펼쳐도 값과 추가할 곳이 그대로다', async () => {
+  test('추가할 값을 적는 중에 다른 운동을 펼쳐도 값이 그대로다', async () => {
     const row = await repo.saveExercise({ name: '로우', type: 'weight', incrementKg: 2.5, primaryMuscles: [], secondaryMuscles: [], note: '' });
     const U: Session = { id: 'u', kind: 'warmup', mode: 'sets' };
     await repo.saveEntry({ date: '2026-12-10', routineId: null, isDeload: false, memo: '', exercises: [{ exerciseId: row.id, order: 0, sets: [w(40, 8)] }] });
     await save({ sessions: [S, U], exercises: [{ exerciseId: bench.id, sessionId: 's', order: 0, sets: [w(80, 8)] }, { exerciseId: push.id, sessionId: 'u', order: 1, sets: [{ isWarmup: false, reps: 5 }] }] });
     open();
-    const g = await pick('로우');
+    const g = await pick('로우', '1. 스트렝스');
     fireEvent.change(within(g).getByLabelText('무게'), { target: { value: '55' } });
     fireEvent.click(screen.getByRole('button', { name: /푸시업 펼치기/ }));
-    expect(screen.getByLabelText('추가할 곳')).toHaveValue('s');
-    fireEvent.change(screen.getByLabelText('추가할 곳'), { target: { value: 'u' } });
-    expect(screen.getByLabelText('추가할 곳')).toHaveValue('u');
     expect(within(g).getByLabelText('무게')).toHaveValue('55');
   });
 
@@ -262,5 +260,136 @@ describe('검토에서 찾은 문제', () => {
     fireEvent.change(screen.getByLabelText('벤치프레스 세션'), { target: { value: 'c' } });
     fireEvent.click(screen.getByRole('button', { name: '루틴 저장' }));
     await waitFor(async () => expect((await repo.listRoutines())[0].items[0]).toMatchObject({ sessionId: 'c', targetRepsMin: 8, targetRepsMax: 10 }));
+  });
+});
+
+describe('기본 세션', () => {
+  test('새 날은 운동 세션 하나로 시작하고, 그것만 쓰면 세션 없이 저장된다', async () => {
+    open();
+    const g = await pick('벤치프레스');
+    fireEvent.change(within(g).getByLabelText('무게'), { target: { value: '80' } });
+    fireEvent.change(within(g).getByLabelText('횟수'), { target: { value: '8' } });
+    fireEvent.click(within(g).getByRole('button', { name: '추가' }));
+    await waitFor(async () => {
+      const e = await saved();
+      expect(e.sessions).toBeUndefined();
+      expect(e.exercises).toEqual([{ exerciseId: bench.id, order: 0, sets: [w(80, 8), w(80, 8), w(80, 8)] }]);
+    });
+  });
+  test('종류를 바꾸면 값을 잃지 않을 때 입력 방식도 바뀐다', async () => {
+    await save({ exercises: [{ exerciseId: bench.id, order: 0, sets: [w(80, 8), w(80, 6)] }] });
+    open();
+    fireEvent.change(await screen.findByLabelText('1. 운동 종류'), { target: { value: 'circuit' } });
+    await waitFor(async () => {
+      const e = await saved();
+      expect(e.sessions).toMatchObject([{ kind: 'circuit', mode: 'rounds', rounds: 2 }]);
+      expect(e.exercises[0].sets).toEqual([w(80, 8), w(80, 6)]);
+    });
+  });
+  test('무게가 다르면 종류만 바뀌고 세트는 그대로다', async () => {
+    await save({ exercises: [{ exerciseId: bench.id, order: 0, sets: [w(80, 8), w(70, 8)] }] });
+    open();
+    fireEvent.change(await screen.findByLabelText('1. 운동 종류'), { target: { value: 'circuit' } });
+    await waitFor(async () => expect((await saved()).sessions).toMatchObject([{ kind: 'circuit', mode: 'sets' }]));
+    expect((await saved()).exercises[0].sets).toEqual([w(80, 8), w(70, 8)]);
+  });
+});
+
+describe('라운드마다 다른 횟수 (21-15-9)', () => {
+  const M: Session = { id: 'm', kind: 'metcon', mode: 'rounds', rounds: 3 };
+  const reps = (...n: (number | undefined)[]): WorkoutSet[] => n.map((r) => ({ isWarmup: false, reps: r }));
+  const benchReps = (...n: number[]) => n.map((r) => w(43, r));
+  const metcon = (b: WorkoutSet[], p: WorkoutSet[]) => save({ sessions: [M], exercises: [
+    { exerciseId: bench.id, sessionId: 'm', order: 0, sets: b }, { exerciseId: push.id, sessionId: 'm', order: 1, sets: p }] });
+  const sets = async (i: number) => (await saved()).exercises[i].sets.map((s) => s.reps);
+  const fill = (label: string, vs: string[]) => vs.forEach((v, i) => fireEvent.change(screen.getByLabelText(`${label} ${i + 1}라운드`), { target: { value: v } }));
+
+  test('세션 공통 횟수를 적으면 모든 운동에 들어가고, 새로 넣는 운동도 따른다', async () => {
+    await save({ sessions: [M], exercises: [{ exerciseId: bench.id, sessionId: 'm', order: 0, sets: [w(43, undefined as never)] }] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '1. 메트콘 라운드마다 다르게' }));
+    fill('1. 메트콘 공통 횟수', ['21', '15', '9']);
+    const g = await pick('푸시업', '1. 메트콘');
+    expect(within(g).getByText('21-15-9회')).toBeInTheDocument();
+    fireEvent.click(within(g).getByRole('button', { name: '추가' }));
+    await waitFor(async () => {
+      expect((await saved()).sessions![0].reps).toEqual([21, 15, 9]);
+      expect(await sets(0)).toEqual([21, 15, 9]);
+      expect(await sets(1)).toEqual([21, 15, 9]);
+    });
+    expect((await saved()).exercises[0].sets.map((s) => s.weightKg)).toEqual([43, 43, 43]);
+  });
+
+  test('운동마다 횟수가 다르면 물어보고, 취소하면 각자 횟수를 지킨다', async () => {
+    await metcon(benchReps(10, 10, 10), reps(20, 20, 20));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '1. 메트콘 라운드마다 다르게' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    fill('1. 메트콘 공통 횟수', ['21', '15', '9']);
+    await waitFor(async () => expect(await sets(0)).toEqual([21, 15, 9]));
+    expect(await sets(1)).toEqual([20, 20, 20]);
+    expect(screen.getByLabelText('푸시업 횟수')).toHaveValue('20');
+  });
+
+  test('한 운동만 라운드마다 다르게 적고, 다시 같게 할 수 있다', async () => {
+    await metcon(benchReps(21, 21, 21), reps(10, 10, 10));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '벤치프레스' }));
+    fireEvent.click(screen.getByRole('button', { name: '라운드마다 다르게' }));
+    fill('벤치프레스', ['21', '15', '9']);
+    await waitFor(async () => expect(await sets(0)).toEqual([21, 15, 9]));
+    expect(await sets(1)).toEqual([10, 10, 10]);
+    fireEvent.click(screen.getByRole('button', { name: '모든 라운드 같게' }));
+    await waitFor(async () => expect(await sets(0)).toEqual([21, 21, 21]));
+  });
+
+  test('공통 횟수에서 한 운동만 따로 뺐다가 다시 따르게 한다', async () => {
+    await metcon(benchReps(10, 10, 10), reps(10, 10, 10));
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '1. 메트콘 라운드마다 다르게' }));
+    fireEvent.click(screen.getByRole('button', { name: '푸시업' }));
+    fireEvent.click(screen.getByRole('button', { name: '이 운동만 따로' }));
+    fill('1. 메트콘 공통 횟수', ['21', '15', '9']);
+    await waitFor(async () => expect(await sets(0)).toEqual([21, 15, 9]));
+    expect(await sets(1)).toEqual([10, 10, 10]);
+    fireEvent.click(screen.getByRole('button', { name: '공통 횟수 따르기' }));
+    await waitFor(async () => expect(await sets(1)).toEqual([21, 15, 9]));
+    expect((await saved()).exercises[1].ownReps).toBeUndefined();
+  });
+
+  test('라운드 수를 "15"로 적는 중간에 "1"이 되어도 뒤 라운드 횟수가 남는다', async () => {
+    await metcon(benchReps(21, 15, 9), reps(10, 10, 10));
+    open();
+    const n = await screen.findByLabelText('1. 메트콘 라운드 수');
+    fireEvent.focus(n);
+    fireEvent.change(n, { target: { value: '1' } });
+    fireEvent.change(n, { target: { value: '15' } });
+    fireEvent.change(n, { target: { value: '4' } });
+    fireEvent.blur(n);
+    await waitFor(async () => expect(await sets(0)).toEqual([21, 15, 9, 9]));
+  });
+
+  test('공통 횟수를 끄거나 세트별로 바꿔도 적은 횟수는 남는다', async () => {
+    await save({ sessions: [{ ...M, reps: [21, 15, 9] }], exercises: [{ exerciseId: bench.id, sessionId: 'm', order: 0, sets: benchReps(21, 15, 9) }] });
+    open();
+    fireEvent.click(await screen.findByRole('radio', { name: '세트별' }));
+    await waitFor(async () => expect((await saved()).sessions![0]).toEqual({ id: 'm', kind: 'metcon', mode: 'sets' }));
+    expect(await sets(0)).toEqual([21, 15, 9]);
+  });
+
+  test('루틴에 공통 횟수와 따로 적는 운동이 저장된다', async () => {
+    await save({ sessions: [{ ...M, reps: [21, 15, 9] }], exercises: [
+      { exerciseId: bench.id, sessionId: 'm', order: 0, sets: benchReps(21, 15, 9) },
+      { exerciseId: push.id, sessionId: 'm', order: 1, ownReps: true, sets: reps(10, 10, 10) }] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '⭐ 루틴 등록' }));
+    fireEvent.change(await screen.findByLabelText('새 루틴 이름'), { target: { value: 'Fran' } });
+    fireEvent.click(screen.getByRole('button', { name: '새 루틴으로 저장' }));
+    await waitFor(async () => {
+      const r = (await repo.listRoutines())[0];
+      expect(r.sessions).toEqual([{ ...M, reps: [21, 15, 9] }]);
+      expect(r.items.map((i) => !!i.ownReps)).toEqual([false, true]);
+    });
   });
 });

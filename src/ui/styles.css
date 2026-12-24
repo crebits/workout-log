@@ -144,7 +144,10 @@ textarea { width: 100%; resize: vertical; }
 .chip.more { justify-self: start; font-size: .82rem; color: var(--muted); }
 
 .session { display: grid; gap: 6px; padding-left: 8px; border-left: 3px solid var(--accent-soft); min-width: 0; }
-.session > h3 { margin: 0; font-size: .92rem; }
+.kind { position: relative; display: inline-flex; align-items: center; gap: 3px; }
+.kind select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.rep-boxes { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.rep-boxes input { text-align: right; padding: 6px; }
 .session-head { display: grid; gap: 6px; }
 .session-title { display: flex; align-items: center; gap: 2px; }
 .session-title h3 { margin: 0; font-size: 1rem; white-space: nowrap; }
@@ -154,8 +157,8 @@ textarea { width: 100%; resize: vertical; }
 .seg button.on { background: var(--accent); color: #fff; }
 .row > select.add-session { flex: none; width: 7em; color: var(--accent); }
 .round-row .ex-name { flex: 1 1 0; min-width: 3.5em; overflow-wrap: anywhere; }
-.round-row .spacer { display: none; }
 .round-row .icon { flex: none; width: 26px; }
 .round-row .field { flex: none; }
+.round-row .row > select { min-width: 8em; }
 .item-fields { flex: 1 0 100%; flex-wrap: nowrap; }
 .row.item-fields > input:not([type=checkbox]) { flex: 0 0 3em; }

@@ -24,7 +24,8 @@ export function quickDefaults(ex: Exercise, entries: Entry[], date: ISODate, tar
   const last = lastWorking(ex, entries, date, target);
   if (!last) return ex.type === 'cardio' ? { setCount: 1 } : { setCount: DEFAULT_SET_COUNT };
   const { sets } = last;
-  const s = sets[sets.length - 1];
+  // 라운드 세션에는 첫 라운드 값을 쓴다 (21-15-9에서 9가 아니라 21)
+  const s = target.session?.mode === 'rounds' ? sets[0] : sets[sets.length - 1];
   const out: QuickValues = { setCount: ex.type === 'cardio' ? 1 : Math.min(MAX_SET_COUNT, sets.length) };
   if (ex.type === 'cardio') {
     if (s.durationSec !== undefined) out.durationMin = Math.round((s.durationSec / 60) * 100) / 100;

@@ -3,7 +3,7 @@ import { compareISO } from '../lib/date';
 import { walkRotation } from '../core/rotation';
 import { deloadState, type DeloadState } from '../core/deload';
 import { isStalled, type Attempt } from '../core/progression';
-import { sessionOf, progresses } from './sessions';
+import { BASE_ID, progresses, sessionOf, slotId } from './sessions';
 import { pickBlocks } from './lookup';
 import { countOf, measureOf } from './measure';
 import type { Exercise } from '../types';
@@ -31,8 +31,8 @@ function setsForItem(routine: Routine, item: RoutineItem, entry: Entry): Workout
   const same = entry.exercises.filter((b) => b.exerciseId === item.exerciseId);
   let blocks;
   if (session) {
-    blocks = same.filter((b) => sessionOf(entry.sessions, b)?.id === session.id);
-    if (blocks.length === 0) {
+    blocks = same.filter((b) => slotId(sessionOf(entry.sessions, b)) === session.id);
+    if (blocks.length === 0 && !routine.items.some((i) => i.exerciseId === item.exerciseId && i.sessionId === BASE_ID)) {
       const first = [...routine.items].sort((a, b) => a.order - b.order)
         .find((i) => i.exerciseId === item.exerciseId && progresses(sessionOf(routine.sessions, i)?.kind));
       if (first === item) blocks = same.filter((b) => !sessionOf(entry.sessions, b));
