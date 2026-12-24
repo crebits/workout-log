@@ -158,4 +158,4 @@ textarea { width: 100%; resize: vertical; }
 .round-row .icon { flex: none; width: 26px; }
 .round-row .field { flex: none; }
 .item-fields { flex: 1 0 100%; flex-wrap: nowrap; }
-.item-fields input { flex: none; }
+.row.item-fields > input:not([type=checkbox]) { flex: 0 0 3em; }
