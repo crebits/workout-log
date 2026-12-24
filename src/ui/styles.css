@@ -142,3 +142,16 @@ textarea { width: 100%; resize: vertical; }
 .ex-fold .up { color: var(--good); }
 .caret { color: var(--muted); font-size: .8rem; }
 .chip.more { justify-self: start; font-size: .82rem; color: var(--muted); }
+
+.session { display: grid; gap: 6px; padding-left: 8px; border-left: 3px solid var(--accent-soft); min-width: 0; }
+.session > h3 { margin: 0; font-size: .92rem; }
+.session-head { display: grid; gap: 6px; }
+.session-title { display: flex; align-items: center; gap: 2px; }
+.session-title h3 { margin: 0; font-size: 1rem; white-space: nowrap; }
+.session-title .icon { flex: none; width: 30px; }
+.seg { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg button { padding: 5px 10px; font-size: .78rem; color: var(--muted); white-space: nowrap; }
+.seg button.on { background: var(--accent); color: #fff; }
+.row > select.add-session { flex: none; width: 7em; color: var(--accent); }
+.round-row header { flex-wrap: wrap; }
+.round-row .ex-name { min-width: 0; overflow-wrap: anywhere; }

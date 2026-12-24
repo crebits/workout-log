@@ -1,62 +1,63 @@
-import type { Entry, EntryExercise, Exercise, ISODate, Routine, Settings, WorkoutSet } from '../types';
-import { compareISO } from '../lib/date';
+import type { Entry, EntryExercise, Exercise, ISODate, Routine, Session, Settings, WorkoutSet } from '../types';
 import { decideProgression, type Range } from '../core/progression';
+import { findLast } from './lookup';
+import { arrange, blockKey, DEFAULT_ROUNDS, progresses, sessionOf, toRounds } from './sessions';
 import { countOf, measureOf, toMeasure, withCount, type Measure } from './measure';
 
 export interface ExerciseHint {
   lastSets: WorkoutSet[] | null; lastDate: ISODate | null; ready: boolean; bodyweightReady: boolean;
   /** 앞선 기록이 없어 그 날짜 이후 기록을 가져왔는지 */
   after?: boolean;
+  /** 지난번에 라운드로 적었으면 그 라운드 수 */
+  lastRounds?: number;
 }
 
 const roundTo = (value: number, step: number) => Math.round(Math.round(value / step) * step * 1000) / 1000;
 
-function findSource(entries: Entry[], routineId: string, exerciseId: string): Entry | undefined {
-  const has = (e: Entry) => e.exercises.some((b) => b.exerciseId === exerciseId);
-  return entries.find((e) => e.routineId === routineId && has(e)) ?? entries.find(has);
-}
-
 export function buildPrefill(a: {
   routine: Routine; exercises: Map<string, Exercise>; entries: Entry[]; date: ISODate; deload: boolean; settings: Settings;
-}): { exercises: EntryExercise[]; hints: Record<string, ExerciseHint> } {
-  const usable = a.entries.filter((e) => !e.deletedAt && !e.isDeload);
-  const before = usable.filter((e) => compareISO(e.date, a.date) < 0).sort((x, y) => compareISO(y.date, x.date));
-  // 앞선 기록이 없으면 (지난 날짜를 나중에 채우는 경우) 가장 가까운 이후 기록
-  const later = usable.filter((e) => compareISO(e.date, a.date) > 0).sort((x, y) => compareISO(x.date, y.date));
+}): { sessions?: Session[]; exercises: EntryExercise[]; hints: Record<string, ExerciseHint> } {
   const hints: Record<string, ExerciseHint> = {};
-  const items = [...a.routine.items].sort((x, y) => x.order - y.order);
+  const deloads = (s: Session | undefined) => a.deload && s?.kind !== 'warmup';
+  // 라운드 수는 늘 루틴에 적힌 수로 시작한다. 디로드면 세트처럼 줄인다
+  const sessions = a.routine.sessions?.map((s): Session => (s.mode === 'rounds' && deloads(s)
+    ? { ...s, rounds: Math.max(1, Math.ceil((s.rounds ?? DEFAULT_ROUNDS) * a.settings.deloadSetRatio)) } : { ...s }));
 
-  const exercises = items.map((item, order): EntryExercise => {
+  const exercises = arrange(sessions, [...a.routine.items].sort((x, y) => x.order - y.order)).map((item, order): EntryExercise => {
     const ex = a.exercises.get(item.exerciseId);
-    const prior = findSource(before, a.routine.id, item.exerciseId);
-    const src = prior ?? findSource(later, a.routine.id, item.exerciseId);
-    const fromLater = !prior && !!src;
+    const session = sessionOf(sessions, item);
+    const at = { exerciseId: item.exerciseId, ...(session ? { sessionId: session.id } : {}), order };
+    const fit = (sets: WorkoutSet[]) => (session?.mode === 'rounds' ? toRounds(sets, session.rounds ?? DEFAULT_ROUNDS) : sets);
+    const found = findLast(a.entries, item.exerciseId, a.date, { routineId: a.routine.id, session });
     // 단위를 바꾼 운동이면 옛 세트의 다른 단위 값은 비우고 가져온다
-    const lastSets = src ? src.exercises.filter((b) => b.exerciseId === item.exerciseId).flatMap((b) => b.sets)
+    const lastSets = found ? found.blocks.flatMap((b) => b.sets)
       .map((s) => (ex && ex.type !== 'cardio' ? toMeasure(measureOf(ex), s) : { ...s })) : null;
-    const hint: ExerciseHint = { lastSets, lastDate: src?.date ?? null, ready: false, bodyweightReady: false, ...(fromLater ? { after: true } : {}) };
-    hints[item.exerciseId] = hint;
-    if (!lastSets || lastSets.length === 0) return { exerciseId: item.exerciseId, order, sets: [{ isWarmup: false }] };
+    const hint: ExerciseHint = {
+      lastSets, lastDate: found?.entry.date ?? null, ready: false, bodyweightReady: false,
+      ...(found?.session?.mode === 'rounds' ? { lastRounds: found.session.rounds } : {}), ...(found?.after ? { after: true } : {}),
+    };
+    hints[blockKey(at)] = hint;
+    if (!lastSets || lastSets.length === 0) return { ...at, sets: fit([{ isWarmup: false }]) };
 
     const range: Range = { min: item.targetRepsMin, max: item.targetRepsMax };
     const m = measureOf(ex);
     const warmups = lastSets.filter((s) => s.isWarmup);
     let working = lastSets.filter((s) => !s.isWarmup);
 
-    // 올릴 차례는 같은 루틴의 지난번 기록일 때만 판단한다 (스펙 6.3)
+    // 올릴 차례는 같은 루틴·같은 자리의 지난번 기록일 때만 판단한다 (스펙 6.3)
     // 이후 기록이면 올릴 차례를 판단하지 않는다 (앞날 기록으로 무게를 올리면 안 되므로)
-    const sameRoutine = !fromLater && src!.routineId === a.routine.id;
-    if (sameRoutine && ex?.type === 'weight' && working.length > 0) {
+    const judge = !found!.after && found!.sameSlot && progresses(session?.kind) && progresses(found!.session?.kind);
+    if (judge && ex?.type === 'weight' && working.length > 0) {
       const res = decideProgression(working.map((s) => ({ load: s.weightKg ?? null, value: countOf(m, s) ?? 0 })), range, ex.incrementKg);
       hint.ready = res.ready;
       if (res.ready && !a.deload) {
         working = working.map((s, i) => withCount(m, { ...s, weightKg: res.next[i].load ?? undefined }, res.next[i].value));
       }
-    } else if (sameRoutine && ex?.type === 'bodyweight') {
+    } else if (judge && ex?.type === 'bodyweight') {
       hint.bodyweightReady = working.length > 0 && working.every((s) => (countOf(m, s) ?? 0) >= range.max);
     }
 
-    if (a.deload && working.length > 0) {
+    if (deloads(session) && working.length > 0) {
       const keep = Math.max(1, Math.ceil(working.length * a.settings.deloadSetRatio));
       const inc = ex?.incrementKg || 2.5;
       working = working.slice(0, keep).map((s) =>
@@ -65,10 +66,10 @@ export function buildPrefill(a: {
       );
     }
     // 원래 순서 유지: 워밍업이 앞에 있던 대로
-    return { exerciseId: item.exerciseId, order, sets: [...warmups, ...working] };
+    return { ...at, sets: fit([...warmups, ...working]) };
   });
 
-  return { exercises, hints };
+  return { ...(sessions?.length ? { sessions } : {}), exercises, hints };
 }
 
 export function defaultRangeFromSets(sets: WorkoutSet[], settings: Settings, measure: Measure = 'reps'): { min: number; max: number } {

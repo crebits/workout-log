@@ -1,6 +1,5 @@
 import type { Entry, Exercise, ISODate, WorkoutSet } from '../types';
-import { nearestEntry } from './nearest';
-import { countsForRecords, workingSets } from './records';
+import { findLast, type Target } from './lookup';
 import type { ExerciseHint } from './prefill';
 import { countOf, measureOf, withCount } from './measure';
 
@@ -13,11 +12,18 @@ export const MAX_SET_COUNT = 20;
 export const isValidSetCount = (n: number | undefined): boolean =>
   n !== undefined && Number.isInteger(n) && n >= 1 && n <= MAX_SET_COUNT;
 
+/** 본 세트가 있는 가장 가까운 기록 */
+export function lastWorking(ex: Exercise, entries: Entry[], date: ISODate, target: Target = {}): { sets: WorkoutSet[]; date: ISODate; after: boolean } | undefined {
+  const work = (sets: WorkoutSet[]) => sets.filter((s) => !s.isWarmup);
+  const found = findLast(entries, ex.id, date, target, (bs) => bs.some((b) => work(b.sets).length > 0));
+  return found && { sets: work(found.blocks.flatMap((b) => b.sets)), date: found.entry.date, after: found.after };
+}
+
 /** 그 날짜 이전의 가장 최근 기록(없으면 가장 가까운 이후 기록, 디로드·삭제 제외)으로 기본값을 만든다 */
-export function quickDefaults(ex: Exercise, entries: Entry[], date: ISODate): QuickValues {
-  const last = nearestEntry(entries.filter(countsForRecords), date, (e) => workingSets(e, ex.id).length > 0)?.entry;
+export function quickDefaults(ex: Exercise, entries: Entry[], date: ISODate, target: Target = {}): QuickValues {
+  const last = lastWorking(ex, entries, date, target);
   if (!last) return ex.type === 'cardio' ? { setCount: 1 } : { setCount: DEFAULT_SET_COUNT };
-  const sets = workingSets(last, ex.id);
+  const { sets } = last;
   const s = sets[sets.length - 1];
   const out: QuickValues = { setCount: ex.type === 'cardio' ? 1 : sets.length };
   if (ex.type === 'cardio') {
@@ -47,10 +53,11 @@ export function buildQuickSets(ex: Exercise, v: QuickValues): WorkoutSet[] {
 }
 
 /** 루틴과 상관없이 그 운동의 가장 최근 기록(디로드 제외, 없으면 이후 기록). 지난번 표시용 */
-export function lastHint(ex: Exercise, entries: Entry[], date: ISODate): ExerciseHint | undefined {
-  const found = nearestEntry(entries.filter(countsForRecords), date, (e) => e.exercises.some((b) => b.exerciseId === ex.id));
+export function lastHint(ex: Exercise, entries: Entry[], date: ISODate, target: Target = {}): ExerciseHint | undefined {
+  const found = findLast(entries, ex.id, date, target);
   if (!found) return undefined;
-  const last = found.entry;
-  const sets = last.exercises.filter((b) => b.exerciseId === ex.id).flatMap((b) => b.sets).map((s) => ({ ...s }));
-  return { lastSets: sets, lastDate: last.date, ready: false, bodyweightReady: false, ...(found.after ? { after: true } : {}) };
+  return {
+    lastSets: found.blocks.flatMap((b) => b.sets).map((s) => ({ ...s })), lastDate: found.entry.date, ready: false, bodyweightReady: false,
+    ...(found.session?.mode === 'rounds' ? { lastRounds: found.session.rounds } : {}), ...(found.after ? { after: true } : {}),
+  };
 }

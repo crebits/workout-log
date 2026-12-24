@@ -1,6 +1,7 @@
 import type { Entry, Exercise, ISODate, WorkoutSet } from '../types';
 import { compareISO } from '../lib/date';
 import { countOf, measureOf } from './measure';
+import { sessionOf } from './sessions';
 
 /** Epley. 1~12회만 계산한다. */
 export function e1rm(weightKg: number, reps: number): number | null {
@@ -20,8 +21,9 @@ export type PRs = Partial<Record<PRKey, PRValue>>;
 /** 최고 기록 계산에 쓰는 일지: 삭제·디로드 제외 */
 export const countsForRecords = (e: Entry) => !e.deletedAt && !e.isDeload;
 
+/** 본 세트. 워밍업 세트와 워밍업 세션의 운동은 뺀다 */
 export function workingSets(entry: Entry, exerciseId: string): WorkoutSet[] {
-  return entry.exercises.filter((b) => b.exerciseId === exerciseId).flatMap((b) => b.sets.filter((s) => !s.isWarmup));
+  return entry.exercises.filter((b) => b.exerciseId === exerciseId && sessionOf(entry.sessions, b)?.kind !== 'warmup').flatMap((b) => b.sets.filter((s) => !s.isWarmup));
 }
 
 const LOWER_IS_BETTER: ReadonlySet<PRKey> = new Set(['bestPace']);

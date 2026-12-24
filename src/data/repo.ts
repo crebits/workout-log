@@ -3,7 +3,7 @@ import { db } from './db';
 import type { BaseRecord, Entry, Exercise, ISODate, Routine, Settings } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 
-export type EntryDraft = Pick<Entry, 'date' | 'routineId' | 'isDeload' | 'memo' | 'exercises'>;
+export type EntryDraft = Pick<Entry, 'date' | 'routineId' | 'isDeload' | 'memo' | 'exercises' | 'sessions'>;
 type Input<T extends BaseRecord> = Omit<T, keyof BaseRecord> & Partial<BaseRecord>;
 
 const notDeleted = <T extends BaseRecord>(r: T) => !r.deletedAt;
@@ -30,7 +30,7 @@ function stamp<T extends BaseRecord>(input: Input<T>, existing?: T): T {
 /** 단위를 바꿀 때 루틴 목표 범위 기본값 */
 export const DEFAULT_RANGE = { reps: { min: 8, max: 10 }, seconds: { min: 30, max: 60 } } as const;
 
-export const isEmptyDraft = (d: EntryDraft) => d.routineId === null && d.memo.trim() === '' && d.exercises.length === 0;
+export const isEmptyDraft = (d: EntryDraft) => d.routineId === null && d.memo.trim() === '' && d.exercises.length === 0 && !d.sessions?.length;
 
 export const repo = {
   async listExercises(opts?: { includeDeleted?: boolean }): Promise<Exercise[]> {

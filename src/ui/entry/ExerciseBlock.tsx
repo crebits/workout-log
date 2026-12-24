@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { EntryExercise, Exercise, WorkoutSet } from '../../types';
 import type { ExerciseHint } from '../../workout/prefill';
 import { SetRow } from './SetRow';
-import { summarizeSets } from './format';
+import { hintText, summarizeSets } from './format';
 
 export function ExerciseBlock(p: {
   exercise: Exercise | undefined;
@@ -14,6 +15,8 @@ export function ExerciseBlock(p: {
   /** 끌어서 순서 바꾸기용 id */
   sortId: string;
   open: boolean;
+  /** 세션 옮기기 칸 (세션이 있을 때) */
+  mover?: ReactNode;
   onToggle(): void;
   onChange(b: EntryExercise): void;
   onRemove(): void;
@@ -23,7 +26,7 @@ export function ExerciseBlock(p: {
   const name = ex?.name ?? '(알 수 없는 운동)';
   let workNo = 0;
   const setSets = (sets: WorkoutSet[]) => p.onChange({ ...p.block, sets });
-  const last = ex && p.hint?.lastSets ? summarizeSets(ex, p.hint.lastSets) : '';
+  const last = ex ? hintText(ex, p.hint) : '';
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: p.sortId });
   const style = { transform: CSS.Transform.toString(transform), transition };
   const handle = <button className="handle" aria-label={`${name} 끌어서 순서 바꾸기`} {...attributes} {...listeners}>≡</button>;
@@ -56,10 +59,11 @@ export function ExerciseBlock(p: {
         <span className="spacer" />
         <button className="icon" aria-label={`${name} 빼기`} onClick={p.onRemove}>×</button>
       </header>
+      {p.mover && <div className="row">{p.mover}</div>}
       {ex?.note && <p className="note">📌 {ex.note}</p>}
       {(last || p.hint?.ready || p.hint?.bodyweightReady || p.lightRatio !== null) && (
         <p className="hint">
-          {last && <span>{p.hint?.after ? '이후 기록' : '지난번'}: {last}{p.hint?.lastDate ? ` (${p.hint.lastDate.slice(5).replace('-', '/')})` : ''}</span>}
+          {last && <span>{last}</span>}
           {p.hint?.ready && <strong className="up">⬆ 무게 올릴 차례</strong>}
           {p.hint?.bodyweightReady && <strong className="up">추가 무게 고려</strong>}
           {p.lightRatio !== null && <span className="ratio">추정 1RM의 {Math.round(p.lightRatio * 100)}%</span>}
