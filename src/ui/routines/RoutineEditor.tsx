@@ -72,7 +72,7 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
         return (
           <section key={g.id} className="session" aria-label={sessionTitle(sessions, g.id)}>
             <SessionHead title={sessionTitle(sessions, g.id)} session={g} first={gi === 0} last={gi === sessions.length - 1}
-              onKind={(kind) => patchSession(g.id, rows.length === 0 ? { rounds: undefined, reps: undefined, ...defaultMode(kind), kind } : { kind })}
+              onKind={(kind) => patchSession(g.id, rows.length === 0 || defaultMode(kind).mode !== g.mode ? { rounds: undefined, reps: undefined, ...defaultMode(kind), kind } : { kind })}
               onMode={(mode) => patchSession(g.id, { mode, rounds: mode === 'rounds' ? defaultMode(g.kind).rounds ?? DEFAULT_ROUNDS : undefined, reps: undefined })}
               onRoundsFocus={(on) => { roundsFrom.current = on ? g.reps : undefined; }}
               onRounds={(rounds) => patchSession(g.id, { rounds, reps: g.reps && resizeReps(roundsFrom.current ?? g.reps, rounds) })}

@@ -393,3 +393,69 @@ describe('라운드마다 다른 횟수 (21-15-9)', () => {
     });
   });
 });
+
+describe('새 구조 검토에서 찾은 문제', () => {
+  const M: Session = { id: 'm', kind: 'metcon', mode: 'rounds', rounds: 2 };
+
+  test('종류를 바꿨다가 되돌리면 입력 방식과 저장 모양도 돌아온다', async () => {
+    await save({ exercises: [{ exerciseId: bench.id, order: 0, sets: [w(80, 8), w(80, 8)] }] });
+    open();
+    fireEvent.change(await screen.findByLabelText('1. 운동 종류'), { target: { value: 'metcon' } });
+    fireEvent.change(await screen.findByLabelText('1. 메트콘 종류'), { target: { value: 'general' } });
+    expect(await screen.findByLabelText('2세트 무게')).toHaveValue('80');
+    await waitFor(async () => {
+      const e = await saved();
+      expect(e.sessions).toBeUndefined();
+      expect(e.exercises).toEqual([{ exerciseId: bench.id, order: 0, sets: [w(80, 8), w(80, 8)] }]);
+    });
+  });
+
+  test('초로 적은 운동은 공통 횟수를 켜도 시간이 남는다', async () => {
+    const sets = [{ isWarmup: false, durationSec: 30 }, { isWarmup: false, durationSec: 30 }];
+    await save({ sessions: [M], exercises: [{ exerciseId: push.id, sessionId: 'm', order: 0, sets }] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '1. 메트콘 라운드마다 다르게' }));
+    fireEvent.change(screen.getByLabelText('1. 메트콘 공통 횟수 1라운드'), { target: { value: '21' } });
+    await waitFor(async () => expect((await saved()).sessions![0].reps).toEqual([21, null]));
+    expect((await saved()).exercises[0]).toMatchObject({ ownReps: true, sets });
+  });
+
+  test('라운드 세션에 같은 운동이 두 번 들어 있어도 고칠 때 세트가 사라지지 않는다', async () => {
+    await save({ sessions: [M], exercises: [
+      { exerciseId: bench.id, sessionId: 'm', order: 0, sets: [w(40, 10), w(40, 10)] }, { exerciseId: bench.id, sessionId: 'm', order: 1, sets: [w(60, 5), w(60, 5)] }] });
+    open();
+    fireEvent.change(await screen.findByLabelText('1세트 무게'), { target: { value: '45' } });
+    await waitFor(async () => expect((await saved()).exercises.flatMap((b) => b.sets)).toEqual([w(45, 10), w(40, 10), w(60, 5), w(60, 5)]));
+  });
+
+  test('운동 없는 메트콘도 결과를 적었으면 빼기 전에 묻는다', async () => {
+    await save({ sessions: [S, { ...M, result: { durationSec: 300 } }] });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '2. 메트콘 세션 빼기' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('2. 메트콘 결과 분')).toHaveValue('5');
+  });
+
+  test('디로드 날 공통 횟수를 켜고 루틴을 덮어써도 라운드 수와 길이가 맞는다', async () => {
+    const full: Session = { id: 'c', kind: 'circuit', mode: 'rounds', rounds: 4 };
+    const r = await repo.saveRoutine({ name: 'R', kind: 'workout', intensity: null, order: 0, sessions: [full],
+      items: [{ exerciseId: push.id, sessionId: 'c', order: 0, targetRepsMin: 8, targetRepsMax: 10 }] });
+    await save({ routineId: r.id, isDeload: true, sessions: [{ ...full, rounds: 2, reps: [10, 8] }],
+      exercises: [{ exerciseId: push.id, sessionId: 'c', order: 0, sets: [{ isWarmup: false, reps: 10 }, { isWarmup: false, reps: 8 }] }] });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '⭐ 루틴 등록' }));
+    fireEvent.click(await screen.findByRole('button', { name: '"R" 덮어쓰기' }));
+    await waitFor(async () => expect((await repo.listRoutines())[0].sessions).toEqual([{ ...full, reps: [10, 8, 8, 8] }]));
+  });
+
+  test('루틴에서 종류를 서킷으로 바꾸면 라운드로 바뀐다', async () => {
+    await repo.saveRoutine({ name: 'R', kind: 'workout', intensity: null, order: 0, items: [{ exerciseId: bench.id, order: 0, targetRepsMin: 6, targetRepsMax: 8 }] });
+    render(<RoutinesScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'R 편집' }));
+    fireEvent.change(await screen.findByLabelText('1. 운동 종류'), { target: { value: 'circuit' } });
+    fireEvent.click(screen.getByRole('button', { name: '루틴 저장' }));
+    await waitFor(async () => expect((await repo.listRoutines())[0].sessions).toMatchObject([{ kind: 'circuit', mode: 'rounds', rounds: 3 }]));
+  });
+});

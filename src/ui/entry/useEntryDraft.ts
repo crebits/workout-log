@@ -3,7 +3,7 @@ import { live, repo, type EntryDraft } from '../../data/repo';
 import { computeStatus, type AppStatus } from '../../workout/status';
 import { buildPrefill, type ExerciseHint } from '../../workout/prefill';
 import { newPRs, type PRKey } from '../../workout/records';
-import { blockKey, mergeSame, sessionOf, unwrap, wrap } from '../../workout/sessions';
+import { blockKey, mergeSame, sessionOf, toSets, unwrap, wrap } from '../../workout/sessions';
 import { lastResult } from '../../workout/lookup';
 import { lastHint } from '../../workout/quickAdd';
 import { onPageHide } from '../../platform/lifecycle';
@@ -82,7 +82,10 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
     const existing = entriesQ!.find((e) => e.date === date);
     if (existing && (existing.routineId !== null || existing.exercises.length > 0 || existing.sessions?.length)) {
       const { sessions, items } = wrap(existing.sessions, existing.exercises);
-      setDraft({ date, routineId: existing.routineId, isDeload: existing.isDeload, memo: existing.memo, sessions, exercises: mergeSame(items) });
+      const merged = mergeSame(items);
+      // 합쳐서 라운드 수보다 세트가 많아진 세션은 세트별로 보여준다 (라운드로 두면 고칠 때 넘친 세트가 사라진다)
+      const fitted = sessions.map((x) => (x.mode === 'rounds' && merged.some((b) => b.sessionId === x.id && b.sets.length > (x.rounds ?? 0)) ? toSets(x) : x));
+      setDraft({ date, routineId: existing.routineId, isDeload: existing.isDeload, memo: existing.memo, sessions: fitted, exercises: merged });
       setDirty(true);
       setsTouched.current = true;
     } else {

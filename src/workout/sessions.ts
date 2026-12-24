@@ -1,5 +1,5 @@
 import type { EntryExercise, Exercise, Session, SessionKind, WorkoutSet } from '../types';
-import { measureOf } from './measure';
+import { measureOf, withCount } from './measure';
 
 export const SESSION_KINDS: SessionKind[] = ['general', 'warmup', 'strength', 'superset', 'circuit', 'metcon', 'cardio'];
 export const SESSION_LABEL: Record<SessionKind, string> = {
@@ -97,6 +97,9 @@ export function losesInRounds(sets: WorkoutSet[], rounds: number, cardio = false
   return work.length !== sets.length || work.length > rounds || work.some((s) => fields.some((f) => s[f] !== work[0][f]));
 }
 
+/** 라운드 세션을 세트별로. 운동의 세트는 그대로 두면 된다 */
+export const toSets = ({ rounds: _r, reps: _p, ...s }: Session): Session => ({ ...s, mode: 'sets' });
+
 const clampRounds = (n: number) => Math.min(MAX_ROUNDS, Math.max(1, n));
 
 /** 세트별로 적은 운동들을 라운드로 바꿀 때의 라운드 수와 값을 잃는지 */
@@ -114,7 +117,9 @@ export const follows = (ex: Exercise | undefined, b: { ownReps?: boolean }, s: S
   s?.mode === 'rounds' && !!s.reps && !b.ownReps && countsReps(ex);
 export const repsOf = (sets: WorkoutSet[]) => sets.map((s) => s.reps ?? null);
 /** 라운드마다 공통 횟수를 넣는다. 세트 수가 라운드 수와 다르면 맞춘다 */
-export const applyReps = (sets: WorkoutSet[], reps: (number | null)[]): WorkoutSet[] => toRounds(sets, reps.length).map((s, i) => ({ ...s, reps: reps[i] ?? undefined }));
+export const applyReps = (sets: WorkoutSet[], reps: (number | null)[]): WorkoutSet[] => toRounds(sets, reps.length).map((s, i) => withCount('reps', s, reps[i] ?? undefined));
+/** 초로 적은 세트가 있는지. 공통 횟수를 넣으면 적은 시간이 사라지므로 따로 적은 운동으로 둔다 */
+export const hasSeconds = (sets: WorkoutSet[]) => sets.some((s) => s.durationSec !== undefined);
 export const resizeReps = (reps: (number | null)[], rounds: number): (number | null)[] =>
   Array.from({ length: rounds }, (_, i) => (i < reps.length ? reps[i] : reps[reps.length - 1]) ?? null);
 

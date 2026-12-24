@@ -8,7 +8,7 @@ import { defaultRangeFromSets } from '../../workout/prefill';
 import { measureOf } from '../../workout/measure';
 import type { EntryExercise, Exercise, ISODate, Routine, Session, SessionKind } from '../../types';
 import {
-  applyReps, blockKey, countsReps, DEFAULT_ROUNDS, defaultMode, follows, losesInRounds, newSession, progresses, repsOf, resizeReps, roundsPlan, sessionOf, toRounds, unwrap, wrap,
+  applyReps, blockKey, countsReps, DEFAULT_ROUNDS, defaultMode, follows, hasSeconds, losesInRounds, newSession, progresses, repsOf, resizeReps, roundsPlan, sessionOf, toRounds, toSets, unwrap, wrap,
 } from '../../workout/sessions';
 import { useEntryDraft } from './useEntryDraft';
 import { ExerciseBlock } from './ExerciseBlock';
@@ -76,7 +76,6 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
       (x) => ({ ...x, mode: 'rounds', rounds, ...(x.reps ? { reps: resizeReps(from?.reps ?? x.reps, rounds) } : {}) }),
       (b) => ({ ...b, sets: toRounds((from?.blocks.find((y) => blockKey(y) === blockKey(b)) ?? b).sets, rounds, isCardio(b)) }));
   };
-  const toSets = ({ rounds: _r, reps: _p, ...x }: Session): Session => ({ ...x, mode: 'sets' });
   const shareReps = ({ ownReps: _o, ...b }: EntryExercise): EntryExercise => b;
   const setMode = (session: Session, mode: Session['mode']) => {
     if (mode === 'sets') return changeSession(session.id, toSets, shareReps);
@@ -89,10 +88,11 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
     const blocks = inSession(s.draft, session.id);
     const want = defaultMode(kind);
     if (blocks.length === 0) return changeSession(session.id, (x) => ({ ...toSets(x), kind, ...want }));
+    if (want.mode === 'sets') return changeSession(session.id, (x) => ({ ...toSets(x), kind }), shareReps);
     changeSession(session.id, (x) => ({ ...x, kind }));
     // 적어 둔 값을 잃지 않을 때만 입력 방식도 그 종류에 맞춘다
     const plan = roundsPlan(blocks, isCardio);
-    if (want.mode === 'rounds' && session.mode === 'sets' && !plan.loses) setRounds(session.id, plan.rounds);
+    if (session.mode === 'sets' && !plan.loses) setRounds(session.id, plan.rounds);
   };
   /** 공통 횟수(21-15-9) 켜고 끄기. 끄면 지금 횟수가 운동마다 남는다 */
   const toggleReps = (session: Session) => {
@@ -104,6 +104,7 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
     const all = !differ || window.confirm('운동마다 적은 횟수가 달라요. 모두 공통 횟수로 맞출까요? 취소하면 지금 횟수는 운동마다 그대로 둡니다.');
     changeSession(session.id, (x) => ({ ...x, reps }), (b) => {
       if (!countsReps(exOf(b))) return b;
+      if (hasSeconds(b.sets)) return { ...b, ownReps: true };
       const mine = repsOf(b.sets);
       return all || mine.every((n) => n === null) || mine.join() === reps.join() ? { ...shareReps(b), sets: applyReps(b.sets, reps) } : { ...b, ownReps: true };
     });
@@ -115,7 +116,8 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
 
   const removeSession = (session: Session) => {
     const count = inSession(s.draft, session.id).length;
-    if (count && !window.confirm(`${sessionTitle(sessions, session.id)} 세션과 안에 있는 운동 ${count}개를 함께 뺄까요?`)) return;
+    const what = count ? `세션과 안에 있는 운동 ${count}개를` : session.result?.durationSec || session.result?.extraReps ? '세션과 적은 결과를' : '';
+    if (what && !window.confirm(`${sessionTitle(sessions, session.id)} ${what} 함께 뺄까요?`)) return;
     change((d) => ({ ...d, sessions: d.sessions?.filter((x) => x.id !== session.id), exercises: d.exercises.filter((b) => b.sessionId !== session.id) }));
   };
   const moveSession = (id: string, dir: -1 | 1) => {
@@ -129,7 +131,7 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
     if (follows(exOf(b), nb, to)) {
       // 이미 적은 횟수가 공통 횟수와 다르면 따로 적은 것으로 둔다
       const mine = repsOf(nb.sets);
-      if (mine.some((n) => n !== null) && mine.join() !== to.reps!.join()) nb.ownReps = true;
+      if (hasSeconds(nb.sets) || mine.some((n) => n !== null) && mine.join() !== to.reps!.join()) nb.ownReps = true;
       else nb.sets = applyReps(nb.sets, to.reps!);
     }
     setBlock(blockKey(b), nb);
@@ -262,7 +264,7 @@ function RegisterPanel({ s, routine, onDone }: { s: ReturnType<typeof useEntryDr
     // 결과는 그날 것이라 빼고, 디로드로 줄인 라운드 수는 루틴에 남기지 않는다
     const sessions = s.draft.sessions?.map(({ result: _r, ...x }) => {
       const before = s.draft.isDeload ? routine?.sessions?.find((y) => y.id === x.id) : undefined;
-      return before?.mode === 'rounds' && x.mode === 'rounds' ? { ...x, rounds: before.rounds, reps: x.reps && before.reps ? before.reps : x.reps } : x;
+      return before?.mode === 'rounds' && x.mode === 'rounds' ? { ...x, rounds: before.rounds, reps: x.reps && (before.reps ?? resizeReps(x.reps, before.rounds ?? DEFAULT_ROUNDS)) } : x;
     });
     return unwrap(sessions, items);
   };

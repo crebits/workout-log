@@ -24,7 +24,9 @@ export function buildPrefill(a: {
     if (s.mode !== 'rounds') return { ...s };
     const full = s.rounds ?? DEFAULT_ROUNDS;
     const rounds = deloads(s) ? Math.max(1, Math.ceil(full * a.settings.deloadSetRatio)) : full;
-    return { ...s, rounds, ...(s.reps ? { reps: resizeReps(s.reps, rounds) } : {}) };
+    const { reps, ...rest } = s;
+    // 공통 횟수를 켜기만 하고 비워 뒀으면 없는 것으로 보고 지난번 횟수를 채운다
+    return { ...rest, rounds, ...(reps?.some((n) => n !== null) ? { reps: resizeReps(reps, rounds) } : {}) };
   });
 
   // 같은 자리에 같은 운동이 두 번 있으면 하나만 채운다

@@ -3,7 +3,7 @@ import { compareISO } from '../lib/date';
 import { walkRotation } from '../core/rotation';
 import { deloadState, type DeloadState } from '../core/deload';
 import { isStalled, type Attempt } from '../core/progression';
-import { BASE_ID, progresses, sessionOf, slotId } from './sessions';
+import { BASE_ID, follows, progresses, sessionOf, slotId } from './sessions';
 import { pickBlocks } from './lookup';
 import { countOf, measureOf } from './measure';
 import type { Exercise } from '../types';
@@ -73,7 +73,8 @@ export function computeStatus(routines: Routine[], entries: Entry[], until: ISOD
   let stalledCount = 0;
   for (const [item, routine] of pairs) {
     const ex = exercises?.get(item.exerciseId);
-    if (ex?.type === 'cardio') continue;
+    // 공통 횟수(21-15-9)를 따르는 운동은 횟수가 정해져 있어 정체로 보지 않는다
+    if (ex?.type === 'cardio' || follows(ex, item, sessionOf(routine.sessions, item))) continue;
     const m = measureOf(ex);
     const history: Attempt[][] = live
       .filter((e) => !e.isDeload && e.routineId === routine.id && compareISO(e.date, until) < 0)

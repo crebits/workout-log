@@ -143,6 +143,13 @@ describe('지난번 채우기', () => {
     expect(d.sessions![0]).toMatchObject({ rounds: 2, reps: [21, 15] });
     expect(d.exercises[0].sets.map((s) => s.reps)).toEqual([21, 15]);
   });
+  test('루틴의 공통 횟수가 비어 있으면 지난번 횟수를 채운다', () => {
+    const M = sess('m', 'metcon', { mode: 'rounds', rounds: 2, reps: [null, null] });
+    const r2 = routine({ name: 'F', sessions: [M], items: [item(bench.id, 0, 'm')] });
+    const r = run([entry('2026-12-10', { routineId: r2.id, sessions: [M], exercises: [inS('m', bench.id, [w(40, 12), w(40, 10)])] })], r2);
+    expect(r.exercises[0].sets).toEqual([w(40, 12), w(40, 10)]);
+    expect(r.sessions![0].reps).toBeUndefined();
+  });
   test('슈퍼세트라도 공통 횟수를 따르면 무게를 올리지 않는다', () => {
     const U = sess('u', 'superset', { mode: 'rounds', rounds: 2, reps: [10, 8] });
     const r2 = routine({ name: 'U', sessions: [U], items: [item(bench.id, 0, 'u')] });
@@ -207,6 +214,13 @@ describe('최고 기록·정체', () => {
     const es = days.map((d, i) => entry(d, { routineId: r.id, sessions: [S, U, C],
       exercises: [inS('s', bench.id, [w(80, 7)]), inS('u', bench.id, [w(50 + i, 7)], 1), inS('c', bench.id, [w(30, 5)], 2)] }));
     expect(stalled(r, es)).toBe(1);
+  });
+  test('공통 횟수를 따르는 운동은 정체로 세지 않는다', () => {
+    const U = sess('u', 'superset', { mode: 'rounds', rounds: 3, reps: [21, 15, 9] });
+    const r = routine({ name: 'R', sessions: [U], items: [{ ...item(bench.id, 0, 'u'), targetRepsMin: 20, targetRepsMax: 25 }] });
+    const es = days.map((d) => entry(d, { routineId: r.id, sessions: [U], exercises: [inS('u', bench.id, [w(40, 21), w(40, 15), w(40, 9)])] }));
+    expect(stalled(r, es)).toBe(0);
+    expect(stalled({ ...r, items: [{ ...r.items[0], ownReps: true }] }, es)).toBe(1);
   });
   test('세션 도입 전 기록은 앞 세션에만 이어 센다', () => {
     const S = sess('s', 'strength'); const U = sess('u', 'superset');
