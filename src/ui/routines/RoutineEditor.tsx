@@ -79,6 +79,10 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
                 return (
                   <li key={blockKey(it)} className="row">
                     <span className="item-name">{n}</span>
+                    <button className="icon" aria-label={`${n} 위로`} disabled={n0 === 0} onClick={() => move(i, -1)}>↑</button>
+                    <button className="icon" aria-label={`${n} 아래로`} disabled={n0 === rows.length - 1} onClick={() => move(i, 1)}>↓</button>
+                    <button className="icon" aria-label={`${n} 빼기`} onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}>×</button>
+                    {(progresses(g?.kind) || sessions.length > 0) && <div className={sessions.length ? 'row item-fields' : 'row'}>
                     {progresses(g?.kind) && (<>
                       <span className="muted">목표</span>
                       <input aria-label={`${n} 목표 최소`} inputMode="numeric" value={it.min} style={{ width: '3em' }} onChange={(e) => setField(i, 'min', e.target.value)} />
@@ -90,9 +94,7 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
                       <SessionSelect label={`${n} 세션`} sessions={sessions} value={g?.id ?? ''} disabled={(id) => has(it.exerciseId, id)}
                         onChange={(id) => setItems((xs) => arrange(sessions, xs.map((x, j) => (j === i ? { ...x, sessionId: id || undefined } : x))))} />
                     )}
-                    <button className="icon" aria-label={`${n} 위로`} disabled={n0 === 0} onClick={() => move(i, -1)}>↑</button>
-                    <button className="icon" aria-label={`${n} 아래로`} disabled={n0 === rows.length - 1} onClick={() => move(i, 1)}>↓</button>
-                    <button className="icon" aria-label={`${n} 빼기`} onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}>×</button>
+                    </div>}
                   </li>
                 );
               })}
@@ -102,6 +104,7 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
       })}
       <div className="row">
         <AddSession onAdd={(kind) => { const s = newSession(kind); changeSessions([...sessions, s]); setAddTo(s.id); }} />
+        {sessions.length > 0 && <span className="muted small">추가할 곳</span>}
         {sessions.length > 0 && <SessionSelect label="추가할 곳" sessions={sessions} value={addTo} onChange={setAddTo} />}
       </div>
       <ExercisePicker onPick={(ex) => { if (!has(ex.id, addTo)) setItems((xs) => arrange(sessions, [...xs, { exerciseId: ex.id, sessionId: addTo || undefined, order: xs.length, min: '8', max: '10' }])); }} />

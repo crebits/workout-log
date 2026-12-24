@@ -187,6 +187,7 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
                 change((d) => ({ ...d, sessions: [...(d.sessions ?? []), n] }));
                 setAddTo(n.id);
               }} />
+              {sessions.length > 0 && <span className="muted small">추가할 곳</span>}
               {sessions.length > 0 && <SessionSelect label="추가할 곳" sessions={sessions} value={target?.id ?? ''} onChange={setAddTo} />}
             </div>
             <QuickAdd date={date} entries={s.entries} exercises={s.exercises} session={target} onPendingChange={setQuickPending} onAdd={(ex, sets) => {
