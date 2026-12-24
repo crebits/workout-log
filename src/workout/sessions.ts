@@ -33,6 +33,21 @@ export function arrange<T extends { sessionId?: string; order: number }>(session
     .map((b, order) => ({ ...b, order }));
 }
 
+/**
+ * 한 세션에 같은 운동이 두 번 있으면 세트를 이어 하나로 합친다.
+ * 화면은 운동을 blockKey로 찾으므로, 겹치면 하나를 고칠 때 다른 하나를 덮어쓴다.
+ * (백업을 가져올 때 이름이 같은 운동이 하나로 합쳐지면 생길 수 있다)
+ */
+export function mergeSame(blocks: EntryExercise[]): EntryExercise[] {
+  const byKey = new Map<string, EntryExercise>();
+  for (const b of blocks) {
+    const k = blockKey(b);
+    const first = byKey.get(k);
+    byKey.set(k, first ? { ...first, sets: [...first.sets, ...b.sets] } : b);
+  }
+  return [...byKey.values()].map((b, order) => ({ ...b, order }));
+}
+
 const FIELDS = ['weightKg', 'reps', 'addedWeightKg', 'durationSec', 'distanceKm', 'avgHeartRate', 'maxHeartRate', 'avgCadence'] as const;
 const sameSet = (a: WorkoutSet, b: WorkoutSet) => FIELDS.every((f) => a[f] === b[f]);
 const working = (sets: WorkoutSet[]) => sets.filter((s) => !s.isWarmup);

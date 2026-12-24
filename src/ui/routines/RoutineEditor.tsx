@@ -42,7 +42,7 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
       let min = parseNum(it.min); let max = parseNum(it.max);
       const at = it.sessionId ? { sessionId: it.sessionId } : {};
       // 목표 범위를 쓰지 않는 세션은 칸이 안 보이므로, 잘못된 값이면 기본값으로 둔다
-      if (!progresses(sessionOf(sessions, it)?.kind) && !(min && max && min <= max)) {
+      if (!progresses(sessionOf(sessions, it)?.kind) && !(min && max && Number.isInteger(min) && Number.isInteger(max) && min <= max)) {
         ({ min, max } = DEFAULT_RANGE[p.exercises.get(it.exerciseId)?.measure ?? 'reps']);
       }
       if (min === undefined || max === undefined || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || min > max) {

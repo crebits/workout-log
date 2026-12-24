@@ -25,7 +25,7 @@ export function quickDefaults(ex: Exercise, entries: Entry[], date: ISODate, tar
   if (!last) return ex.type === 'cardio' ? { setCount: 1 } : { setCount: DEFAULT_SET_COUNT };
   const { sets } = last;
   const s = sets[sets.length - 1];
-  const out: QuickValues = { setCount: ex.type === 'cardio' ? 1 : sets.length };
+  const out: QuickValues = { setCount: ex.type === 'cardio' ? 1 : Math.min(MAX_SET_COUNT, sets.length) };
   if (ex.type === 'cardio') {
     if (s.durationSec !== undefined) out.durationMin = Math.round((s.durationSec / 60) * 100) / 100;
     if (s.distanceKm !== undefined) out.distanceKm = s.distanceKm;

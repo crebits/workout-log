@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_RANGE, repo } from '../../data/repo';
 import { parseNum } from '../../lib/number';
 import type { Entry, Exercise, ISODate, Session, WorkoutSet } from '../../types';
@@ -32,9 +32,11 @@ export function QuickAdd(p: {
 
   useEffect(() => { p.onPendingChange?.(picked !== null); }, [picked, p]);
 
-  // 운동을 고르면 기본값으로 채운다
+  // 운동을 고르면 기본값으로 채운다. 세션을 바꾸면 직접 고친 값이 없을 때만 다시 채운다
+  const edited = useRef<string | null>(null);
   useEffect(() => {
-    if (!defaults) return;
+    if (!ex) edited.current = null;
+    if (!defaults || edited.current === ex?.id) return;
     setNotice(null);
     setText({
       weightKg: toText(defaults.weightKg), count: toText(defaults.count), setCount: String(defaults.setCount),
@@ -64,7 +66,7 @@ export function QuickAdd(p: {
   const input = (f: Field, label: string, unit: string, width = '3.6em') => (
     <label className="field">
       <input aria-label={label} placeholder={label.replace(/\(.*\)/, '')} inputMode="decimal" value={text[f]} style={{ width }}
-        onChange={(e) => setText((t) => ({ ...t, [f]: e.target.value }))} />
+        onChange={(e) => { edited.current = ex.id; setText((t) => ({ ...t, [f]: e.target.value })); }} />
       <span className="unit">{unit}</span>
     </label>
   );

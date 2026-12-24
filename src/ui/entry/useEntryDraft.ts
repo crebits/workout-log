@@ -3,7 +3,7 @@ import { live, repo, type EntryDraft } from '../../data/repo';
 import { computeStatus, type AppStatus } from '../../workout/status';
 import { buildPrefill, type ExerciseHint } from '../../workout/prefill';
 import { newPRs, type PRKey } from '../../workout/records';
-import { arrange, blockKey, sessionOf } from '../../workout/sessions';
+import { arrange, blockKey, mergeSame, sessionOf } from '../../workout/sessions';
 import { lastResult } from '../../workout/lookup';
 import { lastHint } from '../../workout/quickAdd';
 import { onPageHide } from '../../platform/lifecycle';
@@ -78,7 +78,7 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
     const existing = entriesQ!.find((e) => e.date === date);
     if (existing && (existing.routineId !== null || existing.exercises.length > 0 || existing.sessions?.length)) {
       setDraft({ date, routineId: existing.routineId, isDeload: existing.isDeload, memo: existing.memo,
-        sessions: existing.sessions, exercises: arrange(existing.sessions, existing.exercises) });
+        sessions: existing.sessions, exercises: mergeSame(arrange(existing.sessions, existing.exercises)) });
       setDirty(true);
       setsTouched.current = true;
     } else {

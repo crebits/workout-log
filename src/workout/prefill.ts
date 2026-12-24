@@ -23,7 +23,11 @@ export function buildPrefill(a: {
   const sessions = a.routine.sessions?.map((s): Session => (s.mode === 'rounds' && deloads(s)
     ? { ...s, rounds: Math.max(1, Math.ceil((s.rounds ?? DEFAULT_ROUNDS) * a.settings.deloadSetRatio)) } : { ...s }));
 
-  const exercises = arrange(sessions, [...a.routine.items].sort((x, y) => x.order - y.order)).map((item, order): EntryExercise => {
+  // 같은 자리에 같은 운동이 두 번 있으면 하나만 채운다
+  const items = arrange(sessions, [...a.routine.items].sort((x, y) => x.order - y.order))
+    .filter((it, i, all) => all.findIndex((x) => blockKey(x) === blockKey(it)) === i);
+
+  const exercises = items.map((item, order): EntryExercise => {
     const ex = a.exercises.get(item.exerciseId);
     const session = sessionOf(sessions, item);
     const at = { exerciseId: item.exerciseId, ...(session ? { sessionId: session.id } : {}), order };

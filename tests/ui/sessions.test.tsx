@@ -208,3 +208,59 @@ test('백업을 내보내고 새 기기에서 가져와도 세션이 그대로�
   expect(e.sessions).toEqual([S, C]);
   expect(e.exercises.map((b) => b.sessionId)).toEqual(['s', 'c']);
 });
+
+describe('검토에서 찾은 문제', () => {
+  test('같은 운동이 두 번 든 일지에서 하나를 고쳐도 다른 세트가 사라지지 않는다', async () => {
+    await save({ exercises: [{ exerciseId: bench.id, order: 0, sets: [w(80, 8)] }, { exerciseId: bench.id, order: 1, sets: [w(60, 12), w(60, 11)] }] });
+    open();
+    fireEvent.change(await screen.findByLabelText('1세트 무게'), { target: { value: '85' } });
+    await waitFor(async () => expect((await saved()).exercises.flatMap((b) => b.sets)).toEqual([w(85, 8), w(60, 12), w(60, 11)]));
+  });
+
+  test('추가할 값을 적는 중에 다른 운동을 펼쳐도 값과 추가할 곳이 그대로다', async () => {
+    const row = await repo.saveExercise({ name: '로우', type: 'weight', incrementKg: 2.5, primaryMuscles: [], secondaryMuscles: [], note: '' });
+    const U: Session = { id: 'u', kind: 'warmup', mode: 'sets' };
+    await repo.saveEntry({ date: '2026-12-10', routineId: null, isDeload: false, memo: '', exercises: [{ exerciseId: row.id, order: 0, sets: [w(40, 8)] }] });
+    await save({ sessions: [S, U], exercises: [{ exerciseId: bench.id, sessionId: 's', order: 0, sets: [w(80, 8)] }, { exerciseId: push.id, sessionId: 'u', order: 1, sets: [{ isWarmup: false, reps: 5 }] }] });
+    open();
+    const g = await pick('로우');
+    fireEvent.change(within(g).getByLabelText('무게'), { target: { value: '55' } });
+    fireEvent.click(screen.getByRole('button', { name: /푸시업 펼치기/ }));
+    expect(screen.getByLabelText('추가할 곳')).toHaveValue('s');
+    fireEvent.change(screen.getByLabelText('추가할 곳'), { target: { value: 'u' } });
+    expect(screen.getByLabelText('추가할 곳')).toHaveValue('u');
+    expect(within(g).getByLabelText('무게')).toHaveValue('55');
+  });
+
+  test('운동을 다른 세션으로 옮겨 루틴을 덮어써도 목표 범위가 유지된다', async () => {
+    const U: Session = { id: 'u', kind: 'superset', mode: 'sets' };
+    const r = await repo.saveRoutine({ name: 'R', kind: 'workout', intensity: null, order: 0, sessions: [S, U],
+      items: [{ exerciseId: bench.id, sessionId: 's', order: 0, targetRepsMin: 3, targetRepsMax: 5 }] });
+    await save({ routineId: r.id, sessions: [S, U], exercises: [{ exerciseId: bench.id, sessionId: 'u', order: 0, sets: [w(80, 4)] }] });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: '⭐ 루틴 등록' }));
+    fireEvent.click(await screen.findByRole('button', { name: '"R" 덮어쓰기' }));
+    await waitFor(async () => expect((await repo.listRoutines())[0].items[0]).toMatchObject({ sessionId: 'u', targetRepsMin: 3, targetRepsMax: 5 }));
+  });
+
+  test('20라운드 넘게 한 운동도 한 줄 추가를 할 수 있다', async () => {
+    await repo.saveEntry({ date: '2026-12-10', routineId: null, isDeload: false, memo: '', sessions: [{ ...C, rounds: 25 }],
+      exercises: [{ exerciseId: push.id, sessionId: 'c', order: 0, sets: Array(25).fill({ isWarmup: false, reps: 5 }) }] });
+    open();
+    const g = await pick('푸시업');
+    expect(within(g).getByLabelText('세트 수')).toHaveValue('20');
+    expect(within(g).getByRole('button', { name: '추가' })).toBeEnabled();
+  });
+
+  test('보이지 않는 목표 칸 때문에 루틴 저장이 막히지 않는다', async () => {
+    await repo.saveRoutine({ name: 'R', kind: 'workout', intensity: null, order: 0, sessions: [S, C],
+      items: [{ exerciseId: bench.id, sessionId: 's', order: 0, targetRepsMin: 6, targetRepsMax: 8 }] });
+    render(<RoutinesScreen />);
+    fireEvent.click(await screen.findByRole('button', { name: 'R 편집' }));
+    fireEvent.change(await screen.findByLabelText('벤치프레스 목표 최대'), { target: { value: '12.5' } });
+    fireEvent.change(screen.getByLabelText('벤치프레스 세션'), { target: { value: 'c' } });
+    fireEvent.click(screen.getByRole('button', { name: '루틴 저장' }));
+    await waitFor(async () => expect((await repo.listRoutines())[0].items[0]).toMatchObject({ sessionId: 'c', targetRepsMin: 8, targetRepsMax: 10 }));
+  });
+});

@@ -7,7 +7,7 @@ import { bestE1rmBefore } from '../../workout/records';
 import { defaultRangeFromSets } from '../../workout/prefill';
 import { measureOf } from '../../workout/measure';
 import type { EntryExercise, Exercise, ISODate, Routine, Session } from '../../types';
-import { arrange, blockKey, DEFAULT_ROUNDS, losesInRounds, newSession, roundsPlan, sessionOf, toRounds } from '../../workout/sessions';
+import { arrange, blockKey, DEFAULT_ROUNDS, losesInRounds, newSession, progresses, roundsPlan, sessionOf, toRounds } from '../../workout/sessions';
 import { useEntryDraft } from './useEntryDraft';
 import { ExerciseBlock } from './ExerciseBlock';
 import { RoundRow } from './RoundRow';
@@ -57,7 +57,8 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
   const openedBlock = s.draft.exercises.find((b) => blockKey(b) === opened);
   const target = sessions.find((x) => x.id === addTo)
     ?? (addTo === '' ? undefined : openedBlock ? sessionOf(sessions, openedBlock) : sessions[sessions.length - 1]);
-  const openBlock = (key: string, sessionId: string) => { setOpenKey(key); setAddTo(sessionId); };
+  // 추가할 운동을 적는 중에는 다른 운동을 펼쳐도 추가할 곳을 바꾸지 않는다
+  const openBlock = (key: string, sessionId: string) => { setOpenKey(key); if (!quickPending) setAddTo(sessionId); };
 
   const change = (fn: (d: EntryDraft) => EntryDraft) => s.update((d) => {
     const next = fn(d);
@@ -190,7 +191,7 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
               {sessions.length > 0 && <span className="muted small">추가할 곳</span>}
               {sessions.length > 0 && <SessionSelect label="추가할 곳" sessions={sessions} value={target?.id ?? ''} onChange={setAddTo} />}
             </div>
-            <QuickAdd date={date} entries={s.entries} exercises={s.exercises} session={target} onPendingChange={setQuickPending} onAdd={(ex, sets) => {
+            <QuickAdd date={date} entries={s.entries} exercises={s.exercises} session={target} onPendingChange={(on) => { setQuickPending(on); if (on) setAddTo(target?.id ?? ''); }} onAdd={(ex, sets) => {
               // 같은 세션에 같은 운동이 이미 있으면 세트를 이어 붙이고(라운드면 새 값으로 바꾸고), 그 운동을 펼친다
               const nb: EntryExercise = { exerciseId: ex.id, ...(target ? { sessionId: target.id } : {}), order: s.draft.exercises.length, sets };
               const key = blockKey(nb);
@@ -217,7 +218,8 @@ function RegisterPanel({ s, routine, onDone }: { s: ReturnType<typeof useEntryDr
   const [intensity, setIntensity] = useState<'heavy' | 'light' | ''>(routine?.intensity ?? '');
   const items = () => s.draft.exercises.map((b, order) => {
     const same = routine?.items.filter((i) => i.exerciseId === b.exerciseId) ?? [];
-    const prev = same.find((i) => i.sessionId === b.sessionId) ?? same.find((i) => !i.sessionId);
+    const prev = same.find((i) => i.sessionId === b.sessionId) ?? same.find((i) => !i.sessionId)
+      ?? same.find((i) => progresses(sessionOf(routine?.sessions, i)?.kind)) ?? same[0];
     const range = prev ? { min: prev.targetRepsMin, max: prev.targetRepsMax } : defaultRangeFromSets(b.sets, s.settings!, measureOf(s.exercises.get(b.exerciseId)));
     return { exerciseId: b.exerciseId, ...(b.sessionId ? { sessionId: b.sessionId } : {}), order, targetRepsMin: range.min, targetRepsMax: range.max };
   });
