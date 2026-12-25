@@ -10,6 +10,7 @@ import type { EntryExercise, Exercise, ISODate, Routine, Session, SessionKind } 
 import {
   applyReps, blockKey, countsReps, DEFAULT_ROUNDS, defaultMode, follows, hasSeconds, losesInRounds, newSession, progresses, repsOf, resizeReps, roundsPlan, sessionOf, toRounds, toSets, unwrap, wrap,
 } from '../../workout/sessions';
+import { applySpeech } from '../../workout/speech';
 import { useEntryDraft } from './useEntryDraft';
 import { ExerciseBlock } from './ExerciseBlock';
 import { RoundRow } from './RoundRow';
@@ -39,7 +40,7 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // 운동을 골라 놓고 아직 추가하지 않은 세션 수
+  // 운동을 골라 놓거나 말해 놓고 아직 추가하지 않은 세션 수
   const quickPending = useRef(0);
   const close = async () => {
     if (quickPending.current > 0 && !window.confirm('추가하지 않은 운동이 있어요. 닫을까요?')) return;
@@ -222,7 +223,12 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
                       {blocks.map((b) => row(b, session))}
                     </SortableContext>
                   </DndContext>
-                  <QuickAdd date={date} entries={s.entries} exercises={s.exercises} session={session}
+                  <QuickAdd date={date} entries={s.entries} exercises={s.exercises} session={session} sessions={sessions} blocks={s.draft.exercises}
+                    onSpeech={(plan, append) => {
+                      const next = applySpeech({ sessions, exercises: s.draft.exercises }, plan, append, (id) => s.exercises.get(id));
+                      if (next.keys.length) setOpenKey(next.keys[0]);
+                      change((d) => ({ ...d, sessions: next.sessions, exercises: next.exercises }));
+                    }}
                     onPendingChange={(on) => { quickPending.current += on ? 1 : -1; }} onAdd={(ex, sets) => {
                       // 이 세션에 같은 운동이 이미 있으면 세트를 이어 붙이고(라운드면 새 값으로 바꾸고), 그 운동을 펼친다
                       const nb: EntryExercise = { exerciseId: ex.id, sessionId: session.id, order: s.draft.exercises.length, sets };

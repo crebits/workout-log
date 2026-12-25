@@ -162,3 +162,14 @@ textarea { width: 100%; resize: vertical; }
 .round-row .row > select { min-width: 8em; }
 .item-fields { flex: 1 0 100%; flex-wrap: nowrap; }
 .row.item-fields > input:not([type=checkbox]) { flex: 0 0 3em; }
+
+.picker textarea { width: 100%; resize: none; line-height: 1.4; }
+.picker .speech { margin-top: 6px; }
+.picker .speech ul { margin: 6px 0 0; padding: 0; border: 0; background: none; display: grid; gap: 10px; }
+.picker .speech li { padding: 0; cursor: auto; display: grid; gap: 4px; }
+.picker .speech li:active, .picker .speech li:hover { background: none; }
+.speech .row { flex-wrap: wrap; }
+.speech select { flex: 0 1 auto; max-width: 100%; }
+.speech .missing { border-color: var(--warn); }
+.speech .what { font-weight: 600; }
+.hint.warn { color: var(--warn); }
