@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_RANGE, repo } from '../../data/repo';
 import { parseNum } from '../../lib/number';
-import type { Entry, Exercise, ISODate, Session, WorkoutSet } from '../../types';
+import type { Entry, EntryExercise, Exercise, ISODate, Session, WorkoutSet } from '../../types';
 import { measureOf, unitLabel } from '../../workout/measure';
 import { buildQuickSets, isValidSetCount, lastWorking, quickDefaults, type QuickValues } from '../../workout/quickAdd';
 import { applyReps, follows, toRounds } from '../../workout/sessions';
+import { isSpeech, type SpeechPlan } from '../../workout/speech';
 import { ExercisePicker } from '../exercise/ExercisePicker';
+import { SpeechAdd } from './SpeechAdd';
 import { fmtNum, summarizeSets } from './format';
 
 type Field = 'weightKg' | 'count' | 'setCount' | 'durationMin' | 'distanceKm';
 const toText = (v: number | undefined) => (v === undefined ? '' : fmtNum(v));
 
-/** 운동 이름(자동완성) + 무게 + 횟수(또는 초) + 세트 수를 한 줄로 추가 */
+/** 운동 이름(자동완성) + 무게 + 횟수(또는 초) + 세트 수를 한 줄로 추가. 이름과 숫자를 함께 적으면(말하면) 알아들은 내용을 확인받아 추가 */
 export function QuickAdd(p: {
   date: ISODate; entries: Entry[]; exercises: Map<string, Exercise>;
   /** 이 칸이 있는 세션. 라운드 세션이면 세트 수 대신 라운드 수를 쓴다 */
   session: Session;
   onAdd(ex: Exercise, sets: WorkoutSet[]): void;
-  /** 운동을 골라 놓고 아직 추가하지 않은 상태인지 */
+  /** 오늘 일지. 말한 운동이 이미 있는지 본다 */
+  sessions: Session[]; blocks: EntryExercise[];
+  onSpeech(plan: SpeechPlan, append: ReadonlySet<string>): void;
+  /** 운동을 골라 놓거나 말해 놓고 아직 추가하지 않은 상태인지 */
   onPendingChange?(pending: boolean): void;
 }) {
   const [picked, setPicked] = useState<Exercise | null>(null);
@@ -32,8 +37,11 @@ export function QuickAdd(p: {
   const [text, setText] = useState<Record<Field, string>>({ weightKg: '', count: '', setCount: '', durationMin: '', distanceKm: '' });
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
 
+  const [said, setSaid] = useState('');
+  const speech = useMemo(() => isSpeech(said, [...p.exercises.values()]), [said, p.exercises]);
+
   const { onPendingChange } = p;
-  const pending = picked !== null;
+  const pending = picked !== null || speech;
   useEffect(() => {
     if (!pending) return;
     onPendingChange?.(true);
@@ -52,14 +60,18 @@ export function QuickAdd(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ex?.id]);
 
-
   const last = useMemo(() => {
     if (!ex) return null;
     const found = lastWorking(ex, p.entries, p.date, target);
     return found ? { date: found.date, after: found.after, text: summarizeSets(ex, found.sets) } : null;
   }, [ex, p.entries, p.date, target]);
 
-  if (!ex) return <ExercisePicker onPick={setPicked} />;
+  if (!ex) {
+    return <ExercisePicker onPick={setPicked} text={said} onText={setSaid} sentence={speech && (
+      <SpeechAdd text={said} date={p.date} entries={p.entries} exercises={p.exercises} sessions={p.sessions} blocks={p.blocks} session={p.session}
+        onApply={(plan, append) => { setSaid(''); p.onSpeech(plan, append); }} onCancel={() => setSaid('')} />
+    )} />;
+  }
 
   const values: QuickValues = {
     weightKg: parseNum(text.weightKg), count: parseNum(text.count), setCount: ex.type === 'cardio' || rounds ? 1 : (parseNum(text.setCount) ?? 0),
