@@ -2,9 +2,9 @@ import type { Entry, EntryExercise, Exercise, ISODate, Session, SessionKind, Wor
 import { measureOf, toMeasure, withCount } from './measure';
 import { DEFAULT_SET_COUNT, isValidSetCount, lastWorking, MAX_SET_COUNT } from './quickAdd';
 import {
-  applyReps, arrange, blockKey, countsReps, DEFAULT_ROUNDS, defaultMode, follows, hasSeconds, losesInRounds, MAX_ROUNDS, newSession, repsOf, resizeReps, sessionOf, toRounds,
+  applyReps, arrange, blockKey, countsReps, DEFAULT_ROUNDS, defaultMode, follows, hasSeconds, losesInRounds, MAX_ROUNDS, newSession, repsOf, resizeReps, sessionOf, toRounds, toSets,
 } from './sessions';
-import { splitReps, splitScheme, tokenize, type Num, type Token } from './speechTokens';
+import { readsAsOther, splitReps, splitScheme, tokenize, type Num, type Token } from './speechTokens';
 
 export interface SpeechContext {
   exercises: Exercise[]; entries: Entry[]; date: ISODate;
@@ -33,7 +33,9 @@ export interface SpeechGroup {
   /** 말한 내용을 반영한 세션. 새로 만들 세션의 id는 추가할 때 정한다 */
   session: Session;
   isNew: boolean;
-  /** 라운드로 바꾸면서 말하지 않은 운동의 값이 바뀌는지 */
+  /** 라운드 수나 공통 횟수를 말했는지 */
+  changed: boolean;
+  /** 라운드로 바꾸면서 적어 둔 값이나 워밍업이 사라지는지 */
   loses: boolean;
   items: SpeechItem[];
 }
@@ -80,21 +82,23 @@ function rank(hits: Exercise[], key: string, ctx: SpeechContext, session: Sessio
 interface RawItem { said: string; exercise?: Exercise; nums: Num[] }
 interface RawGroup { kind?: SessionKind; session: Session; isNew: boolean; lead: Num[]; items: RawItem[] }
 
-/** 숫자가 든 이름("45도 레그프레스")을 먼저 한 낱말로 묶는다 */
+/** 숫자나 세션 이름이 든 이름("45도 레그프레스", "서킷 트레이닝")을 먼저 한 낱말로 묶는다 */
 function protectNames(text: string, exercises: Exercise[]): { text: string; names: string[] } {
-  const names = exercises.filter((e) => !e.deletedAt && /\d/.test(e.name)).map((e) => e.name).sort((a, b) => b.length - a.length);
+  const names = exercises.filter((e) => !e.deletedAt && (/\d/.test(e.name) || (/\s/.test(e.name.trim()) && e.name.toLowerCase().split(/\s+/).some(readsAsOther)))).map((e) => e.name).sort((a, b) => b.length - a.length);
   let out = text;
   names.forEach((n, i) => {
     const re = [...n.replace(/\s+/g, '')].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
-    out = out.replace(new RegExp(`(?<!\\d)${re}(?!\\d)`, 'gi'), ` ${String.fromCharCode(0xe000 + i)} `);
+    out = out.replace(new RegExp(`(^|[^\\d가-힣])${re}(?:이랑|하고|은|는|을|를|랑)?(?![\\d가-힣])`, 'gi'), `$1 ${String.fromCharCode(0xe000 + i)} `);
   });
   return { text: out, names };
 }
 
 function parseTokens(text: string, exercises: Exercise[]): Token[] {
-  const { text: safe, names } = protectNames(text, exercises);
+  // 붙여넣은 목록의 "1. " "2) "는 순서 번호다
+  const { text: safe, names } = protectNames(text.normalize('NFC').replace(/^[ \t]*\d+[.)][ \t]+/gm, ''), exercises);
   const keys = new Set(exercises.filter((e) => !e.deletedAt).map((e) => nameKey(e.name)));
-  return tokenize(safe, (s) => /[\uE000-\uF8FF]/.test(s) || keys.has(nameKey(s)))
+  const inName = (words: string[]) => { const k = nameKey(words.join('')); return [...keys].some((n) => n.includes(k)); };
+  return tokenize(safe, (s) => /[\uE000-\uF8FF]/.test(s) || keys.has(nameKey(s)), inName)
     .map((x) => (x.t === 'word' ? { ...x, text: x.text.replace(/[\uE000-\uF8FF]/g, (c) => names[c.charCodeAt(0) - 0xe000]) } : x));
 }
 
@@ -163,41 +167,94 @@ function splitNames(words: string[], ctx: SpeechContext, session: Session): { sa
 
 // ── 숫자 읽기 ─────────────────────────────────────────────
 
+interface Count { v: number; sec: boolean; text: string }
 /** 같은 무게로 한 세트들 */
-interface Bout { weight?: number; counts: { v: number; sec: boolean }[]; sets?: number }
-interface Spoken { bouts: Bout[]; duration?: number; distance?: number }
+interface Bout { weight?: number; counts: Count[]; sets?: number }
+/** 유산소 한 구간 */
+interface Leg { duration?: number; distance?: number; sets?: number; text: string }
+interface Spoken { bouts: Bout[]; legs: Leg[] }
 
 const MAX_REPS_ALONE = 30;
+const isTime = (n: Num | undefined) => n?.unit === 'hour' || n?.unit === 'min' || n?.unit === 'sec';
+const isWeightUnit = (n: Num) => n.unit === 'kg' || n.unit === 'kilo' || n.unit === 'at';
+
+/** "1세트 60에 10회 2세트 70에 8회"의 1·2세트는 세트 수가 아니라 차례다 */
+function ordinals(nums: Num[]): boolean {
+  const at = nums.flatMap((n, i) => (n.unit === 'sets' ? [i] : []));
+  return at.length > 1 && at[0] === 0 && at.every((i, k) => nums[i].v === k + 1 && nums[i + 1] !== undefined && nums[i + 1].unit !== 'sets');
+}
+
+/** 시·분·초를 이어 읽어 초로. 다음에 읽을 자리도 돌려준다 */
+function readTime(nums: Num[], i: number): { sec: number; text: string; next: number } {
+  let sec = 0; let text = ''; let k = i;
+  for (const [unit, by] of [['hour', 3600], ['min', 60], ['sec', 1]] as const) {
+    if (nums[k]?.unit === unit) { sec += nums[k].v * by; text += (text && ' ') + nums[k].text; k++; }
+  }
+  return { sec: Math.round(sec), text, next: k };
+}
+
+function readLegs(nums: Num[], unknown: string[]): Leg[] {
+  const legs: Leg[] = [{ text: '' }];
+  const put = (v: Omit<Leg, 'text'>, text: string) => {
+    if (Object.keys(v).some((k) => legs[legs.length - 1][k as keyof Leg] !== undefined)) legs.push({ text: '' });
+    const leg = legs[legs.length - 1];
+    Object.assign(leg, v); leg.text += (leg.text && ' ') + text;
+  };
+  for (let i = 0; i < nums.length; i++) {
+    const n = nums[i];
+    if (isTime(n)) { const t = readTime(nums, i); put({ duration: t.sec }, t.text); i = t.next - 1; }
+    else if (n.unit === 'km' || n.unit === 'm' || n.unit === 'kilo') put({ distance: n.unit === 'm' ? n.v / 1000 : n.v }, n.text);
+    else if (n.unit === 'sets' && isValidSetCount(n.v)) put({ sets: n.v }, n.text);
+    else unknown.push(n.text);
+  }
+  return legs;
+}
 
 function readNums(ex: Exercise, nums: Num[], shared: boolean, unknown: string[]): Spoken {
-  const cardio = ex.type === 'cardio';
+  if (ex.type === 'cardio') return { bouts: [{ counts: [] }], legs: readLegs(nums, unknown) };
   const bouts: Bout[] = [{ counts: [] }];
-  const out: Spoken = { bouts };
   const cur = () => bouts[bouts.length - 1];
-  const setWeight = (v: number) => { if (cur().weight !== undefined || cur().counts.length) bouts.push({ counts: [] }); cur().weight = v; };
   const seconds = measureOf(ex) === 'seconds';
-  const addReps = (vs: number[], text: string) => {
-    if (vs.some((v) => !Number.isInteger(v) || v < 1)) unknown.push(text); else cur().counts.push(...vs.map((v) => ({ v, sec: seconds })));
+  const ordinal = ordinals(nums);
+  const isCount = (n: Num) => !n.unit || n.unit === 'reps' || isTime(n);
+  const firstCount = nums.findIndex(isCount); const firstWeight = nums.findIndex(isWeightUnit);
+  // "8회 3세트 60kg"처럼 무게를 뒤에 말했는지
+  const weightLast = !ordinal && firstCount >= 0 && firstWeight > firstCount && !(!nums[firstCount].unit && ex.type === 'weight' && nums[firstCount].v > MAX_REPS_ALONE)
+    && !nums.slice(nums.findLastIndex(isWeightUnit)).some(isCount);
+  const open = () => { bouts.push({ counts: [] }); };
+  const setWeight = (v: number) => {
+    if (cur().weight !== undefined || (cur().counts.length && !weightLast)) { if (!ordinal) open(); else if (cur().counts.length) open(); }
+    cur().weight = v;
+  };
+  const addCounts = (vs: number[], sec: boolean, text: string) => {
+    if (vs.some((v) => !Number.isInteger(v) || v < 1)) { unknown.push(text); return; }
+    if (weightLast && cur().weight !== undefined) open();
+    cur().counts.push(...vs.map((v) => ({ v, sec, text })));
   };
 
   for (let i = 0; i < nums.length; i++) {
     const n = nums[i];
-    if (n.unit === 'hour' || n.unit === 'min' || n.unit === 'sec') {
-      let sec = n.v * { hour: 3600, min: 60, sec: 1 }[n.unit];
-      if (n.unit === 'hour' && nums[i + 1]?.unit === 'min') sec += nums[++i].v * 60;
-      if (n.unit !== 'sec' && nums[i + 1]?.unit === 'sec') sec += nums[++i].v;
-      sec = Math.round(sec);
-      if (cardio) out.duration = sec; else cur().counts.push({ v: sec, sec: true });
-    } else if (n.unit === 'km' || n.unit === 'm' || (n.unit === 'kilo' && cardio)) {
-      if (cardio) out.distance = n.unit === 'm' ? n.v / 1000 : n.v; else unknown.push(n.text);
-    } else if (n.unit === 'sets') {
-      if (isValidSetCount(n.v) && cur().sets === undefined) cur().sets = n.v; else unknown.push(n.text);
-    } else if (cardio) {
+    if (isTime(n)) {
+      const t = readTime(nums, i);
+      addCounts([t.sec], true, t.text); i = t.next - 1;
+    } else if (n.unit === 'km' || n.unit === 'm') {
       unknown.push(n.text);
-    } else if (n.unit === 'kg' || n.unit === 'kilo' || n.unit === 'at') {
+    } else if (n.unit === 'sets') {
+      if (ordinal) {
+        // 무게를 다시 말하지 않으면 앞 세트의 무게를 잇는다
+        const before = cur().weight;
+        if (n.v > 1) open();
+        cur().sets = 1; if (before !== undefined) cur().weight = before;
+      } else {
+        if (weightLast && cur().weight !== undefined && cur().sets !== undefined) open();
+        if (isValidSetCount(n.v) && cur().sets === undefined) cur().sets = n.v; else unknown.push(n.text);
+      }
+    } else if (n.unit === 'at' && ex.type === 'bodyweight' && firstCount < 0) {
+      addCounts([n.v], seconds, n.text); // "플랭크 60에 3세트"
+    } else if (isWeightUnit(n)) {
       setWeight(n.v);
     } else if (n.unit === 'reps') {
-      if (!Number.isInteger(n.v) || n.v < 1) unknown.push(n.text); else cur().counts.push({ v: n.v, sec: false });
+      addCounts([n.v], false, n.text);
     } else {
       // 단위 없는 숫자 묶음
       let run = [n];
@@ -205,18 +262,31 @@ function readNums(ex: Exercise, nums: Num[], shared: boolean, unknown: string[])
       const next = nums[i + 1];
       const counted = next?.unit === 'reps' || next?.unit === 'sec';
       const [first, ...rest] = run;
-      const free = ex.type === 'weight' && (cur().weight === undefined || cur().counts.length > 0);
+      const free = ex.type === 'weight' && !weightLast && (cur().weight === undefined || cur().counts.length > 0);
       const isWeight = free && (!Number.isInteger(first.v)
-        || (rest.length === 0 && ((counted && first.v > next.v) || (!counted && cur().counts.length === 0 && (shared || (first.v > MAX_REPS_ALONE && first.raw.length < 4 && splitReps(first.raw).length < 3)))))
+        || (rest.length === 0 && ((counted && first.v > next.v) || (!counted && cur().counts.length === 0 && (shared || (first.v > MAX_REPS_ALONE && splitReps(first.raw).length < 3)))))
         || (rest.length > 0 && first.v > MAX_REPS_ALONE && rest.every((r) => r.v <= MAX_REPS_ALONE || r.raw.length >= 3)));
       if (isWeight) { setWeight(first.v); run = rest; }
       for (const r of run) {
         const split = Number.isInteger(r.v) && run.length === 1 && (r.raw.length >= 3 || (r.v > MAX_REPS_ALONE && cur().weight !== undefined));
-        addReps(split ? splitReps(r.raw) : [r.v], r.text);
+        addCounts(split ? splitReps(r.raw) : [r.v], seconds, r.text);
       }
     }
   }
-  return out;
+  // 횟수와 시간을 함께 말하면 그 운동의 단위만 쓴다 ("버피 100개 10분"의 10분은 세트가 아니다)
+  for (const b of bouts) {
+    if (!b.counts.some((c) => c.sec) || !b.counts.some((c) => !c.sec)) continue;
+    unknown.push(...b.counts.filter((c) => c.sec !== seconds).map((c) => c.text));
+    b.counts = b.counts.filter((c) => c.sec === seconds);
+  }
+  return { bouts, legs: [] };
+}
+
+/** 말한 세트 수. 말하지 않았으면 0 */
+function saidSets(ex: Exercise, nums: Num[]): number {
+  const { bouts, legs } = readNums(ex, nums, false, []);
+  const parts = ex.type === 'cardio' ? legs.map((l) => l.sets ?? 0) : bouts.map((b) => (b.counts.length > 1 ? b.counts.length : b.sets ?? 0));
+  return parts.length > 1 ? parts.reduce((n, x) => n + Math.max(1, x), 0) : parts[0];
 }
 
 const weightField = (ex: Exercise) => (ex.type === 'weight' ? 'weightKg' : 'addedWeightKg');
@@ -240,14 +310,21 @@ function buildItem(raw: RawItem, session: Session, ctx: SpeechContext, unknown: 
   const fill = (what: SpeechItem['filled'][number]['what'], src: Source = from) => { if (!item.filled.some((f) => f.what === what)) item.filled.push({ what, from: src }); };
 
   if (cardio) {
-    const silent = spoken.duration === undefined && spoken.distance === undefined;
+    const { legs } = spoken;
+    const silent = legs.every((l) => l.duration === undefined && l.distance === undefined);
     // 시간만 말했는데 지난번 거리를 채우면 하지 않은 기록이 된다. 오늘 적어 둔 값만 남긴다
-    const keep = today.length > 0 || silent;
-    const n = rounds ?? spoken.bouts[0].sets ?? (Math.max(1, today.length));
-    item.sets = Array.from({ length: n }, (_, i) => {
+    const keep = (today.length > 0 && legs.length === 1) || silent;
+    // 라운드로 적으면 구간 하나만 남는다. 나머지는 버리지 않고 알린다
+    if (rounds) unknown.push(...legs.slice(1).map((l) => l.text));
+    const said = legs.reduce((n, l) => n + (l.sets ?? 1), 0);
+    if (rounds && legs[0].sets !== undefined && legs[0].sets !== rounds) item.notes.push(`라운드 세션이라 ${rounds}라운드로 맞춰요`);
+    const wide = legs.flatMap((l) => Array<Leg>(l.sets ?? 1).fill(l));
+    const n = rounds ?? (legs.length === 1 && legs[0].sets === undefined ? Math.max(1, today.length) : said);
+    item.sets = Array.from({ length: Math.min(n, rounds ?? MAX_SET_COUNT) }, (_, i) => {
+      const l = rounds ? legs[0] : wide[Math.min(i, wide.length - 1)];
       const s: WorkoutSet = keep ? { ...at(i), isWarmup: false } : { isWarmup: false };
-      if (spoken.duration !== undefined) s.durationSec = spoken.duration; else if (s.durationSec !== undefined) fill('시간');
-      if (spoken.distance !== undefined) s.distanceKm = spoken.distance; else if (s.distanceKm !== undefined) fill('거리');
+      if (l.duration !== undefined) s.durationSec = l.duration; else if (s.durationSec !== undefined) fill('시간');
+      if (l.distance !== undefined) s.distanceKm = l.distance; else if (s.distanceKm !== undefined) fill('거리');
       return s;
     });
     return item;
@@ -306,14 +383,12 @@ export function interpret(text: string, ctx: SpeechContext): SpeechPlan {
   const groups = group(parseTokens(text, ctx.exercises), ctx, unknown).map((g): SpeechGroup => {
     let session = g.session;
     let rounds: number | undefined; let reps: number[] | undefined;
-    const lead = g.lead.filter((n) => {
-      if (n.unit === 'rounds') return true;
-      if (!n.unit && Number.isInteger(n.v) && n.v > 0) return true;
-      unknown.push(n.text); return false;
-    });
-    const bare = lead.filter((n) => !n.unit);
-    if (bare.length > 1) reps = bare.map((n) => n.v);
-    else if (bare.length === 1) { reps = splitScheme(bare[0].raw); if (!reps) unknown.push(bare[0].text); }
+    const lead = g.lead.filter((n) => n.unit === 'rounds');
+    // "21-15-9회 쓰러스터"처럼 끝에 단위나 조사가 붙어도 공통 횟수다
+    const scheme = g.lead.filter((n) => (!n.unit || n.unit === 'reps' || n.unit === 'at') && Number.isInteger(n.v) && n.v > 0);
+    if (scheme.length > 1 && scheme.slice(0, -1).every((n) => n.unit !== 'at')) reps = scheme.map((n) => n.v);
+    else if (scheme.length === 1 && scheme[0].unit !== 'at') reps = splitScheme(scheme[0].raw);
+    unknown.push(...g.lead.filter((n) => n.unit !== 'rounds' && !(reps && scheme.includes(n))).map((n) => n.text));
     // 라운드 수는 어디서 말하든 세션 것
     for (const n of [...lead, ...g.items.flatMap((i) => i.nums)]) {
       if (n.unit !== 'rounds') continue;
@@ -322,21 +397,25 @@ export function interpret(text: string, ctx: SpeechContext): SpeechPlan {
     const items = g.items.map((i) => ({ ...i, nums: i.nums.filter((n) => n.unit !== 'rounds') }));
     const others = ctx.blocks.filter((b) => b.sessionId === session.id);
     if (rounds === undefined && !reps && session.mode === 'rounds' && !session.reps && others.length === 0) {
-      // 빈 세션에 "스쿼트 10 8 6 4"라고 하면 4라운드
-      const longest = Math.max(0, ...items.map((i) => (i.exercise ? Math.max(0, ...readNums(i.exercise, i.nums, false, []).bouts.map((b) => b.counts.length)) : 0)));
-      if (longest > 1) rounds = longest;
+      // 빈 세션에 "스쿼트 10 8 6 4"나 "4세트"라고 하면 4라운드
+      const known = items.filter((i) => i.exercise);
+      const longest = Math.max(0, ...known.map((i) => saidSets(i.exercise!, i.nums)));
+      const legs = known.map((i) => (i.exercise!.type === 'cardio' ? readLegs(i.nums, []).length : 0));
+      // 구간마다 다르게 뛰었으면 세트별로 적어야 다 남는다
+      if (legs.length > 0 && legs.every((n) => n > 0) && legs.some((n) => n > 1)) session = toSets(session);
+      else if (longest > 0) rounds = Math.min(MAX_ROUNDS, longest);
     }
     if (rounds !== undefined || reps) {
       const n = rounds ?? reps!.length;
-      const scheme = reps ?? session.reps;
-      session = { ...session, mode: 'rounds', rounds: n, ...(scheme ? { reps: resizeReps(scheme, n) } : {}) };
+      const shared = reps ?? session.reps;
+      session = { ...session, mode: 'rounds', rounds: n, ...(shared ? { reps: resizeReps(shared, n) } : {}) };
     }
     const built = merge(items.map((i) => buildItem(i, session, ctx, unknown)), session);
     const told = new Set(built.map((i) => i.exercise?.id));
     const cardio = (b: EntryExercise) => ctx.exercises.find((e) => e.id === b.exerciseId)?.type === 'cardio';
-    const loses = g.session.mode === 'sets' && session.mode === 'rounds' && others.some((b) => !told.has(b.exerciseId)
-      && (b.sets.length !== session.rounds || losesInRounds(b.sets, session.rounds!, cardio(b))));
-    return { session, isNew: g.isNew, loses, items: built };
+    const loses = g.session.mode === 'sets' && session.mode === 'rounds' && others.some((b) => (told.has(b.exerciseId)
+      ? b.sets.some((s) => s.isWarmup) : b.sets.length !== session.rounds || losesInRounds(b.sets, session.rounds!, cardio(b))));
+    return { session, isNew: g.isNew, changed: rounds !== undefined || !!reps, loses, items: built };
   });
   return { groups, unknown: [...new Set(unknown)] };
 }
@@ -353,7 +432,7 @@ function merge(items: SpeechItem[], session: Session): SpeechItem[] {
   return out;
 }
 
-export const canApply = (p: SpeechPlan) => p.groups.length > 0 && p.groups.every((g) => g.items.every((i) => i.exercise && i.sets.length > 0));
+export const canApply = (p: SpeechPlan) => p.groups.length > 0 && p.groups.every((g) => (g.items.length > 0 || g.changed) && g.items.every((i) => i.exercise && i.sets.length > 0));
 /** 이어 붙일 운동을 가리키는 키 */
 export const itemKey = (g: SpeechGroup, i: SpeechItem) => `${g.session.id}:${i.exercise?.id ?? i.said}`;
 
@@ -365,7 +444,7 @@ export function applySpeech(
   const keys: string[] = [];
   for (const g of plan.groups) {
     const old = sessions.find((s) => s.id === g.session.id);
-    const session: Session = g.isNew ? { ...g.session, id: newSession(g.session.kind).id } : { ...old, ...g.session };
+    const session: Session = g.isNew ? { ...g.session, id: newSession(g.session.kind).id } : g.session;
     sessions = g.isNew ? [...sessions, session] : sessions.map((s) => (s.id === session.id ? session : s));
     const told = new Set(g.items.map((i) => i.exercise!.id));
     // 말하지 않은 운동도 바뀐 라운드 수와 공통 횟수에 맞춘다

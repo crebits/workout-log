@@ -195,3 +195,91 @@ test('기록하는 말인지', () => {
   for (const t of ['벤치 60', '벤치 육십에 여덟 번', '푸시업 12회', '벤치\n스쿼트']) expect(isSpeech(t, all)).toBe(true);
   for (const t of ['벤치', '45도', '45도 레그프레스', '백 익', '이두 컬', '', '힙 쓰러스트']) expect(isSpeech(t, all)).toBe(false);
 });
+
+describe('검토에서 찾은 말투', () => {
+  const armRow = ex({ name: '한 팔 덤벨 로우' }); const triExt = ex({ name: '삼두 익스텐션' });
+  const circuitTr = ex({ name: '서킷 트레이닝', type: 'cardio' }); const bike = ex({ name: '카디오 바이크', type: 'cardio' });
+  const more = [...all, armRow, triExt, circuitTr, bike];
+  const entries = [entry('2026-12-20', { exercises: [bench, squat, thruster, triExt].map((e, order) => ({ exerciseId: e.id, order, sets: [w(50, 10), w(50, 9)] })) })];
+  const p = { exercises: more, entries };
+  const items = (t: string, q: Partial<SpeechContext> = p) => { const { groups, unknown } = say(t, q); return { list: groups.flatMap((g) => g.items.map((i) => [i.exercise?.name, i.sets] as const)), unknown }; };
+
+  test('이름 첫 글자가 숫자처럼 읽혀도 앞 운동의 횟수가 되지 않는다', () => {
+    expect(items('데드리프트 130에 4333 백 익스텐션 15회 3세트')).toEqual({ unknown: [], list: [['데드리프트', [w(130, 4), w(130, 3), w(130, 3), w(130, 3)]], ['백 익스텐션', r(15, 15, 15)]] });
+    expect(items('스쿼트 100 5 5 5 한 팔 덤벨 로우 20 10회 3세트').list).toEqual([['바벨 스쿼트', Array(3).fill(w(100, 5))], ['한 팔 덤벨 로우', Array(3).fill(w(20, 10))]]);
+    expect(items('스쿼트 100 5 5 5 한 팔 덤벨 20 10회 3세트').list[1][0]).toBe('한 팔 덤벨 로우');
+  });
+  test.each(['1. 벤치 60kg 8회 3세트\n2. 스쿼트 100kg 5회 5세트\n3. 푸시업 20회 3세트', '1) 벤치 60kg 8회 3세트\n2) 스쿼트 100kg 5회 5세트\n3) 푸시업 20회 3세트'])('번호 붙은 목록 %#', (t) => {
+    expect(items(t)).toEqual({ unknown: [], list: [['벤치프레스', Array(3).fill(w(60, 8))], ['바벨 스쿼트', Array(5).fill(w(100, 5))], ['푸시업', r(20, 20, 20)]] });
+  });
+  test.each(['벤치 8회 3세트 60kg', '벤치 8회 60kg 3세트', '벤치 3세트 8회 60kg'])('무게를 뒤에: %s', (t) => expect(items(t).list[0][1]).toEqual(Array(3).fill(w(60, 8))));
+  test('무게를 뒤에 말한 여러 묶음과 맨몸, 라운드', () => {
+    expect(items('벤치 10회 2세트 60kg 8회 2세트 70kg').list[0][1]).toEqual([w(60, 10), w(60, 10), w(70, 8), w(70, 8)]);
+    expect(items('풀업 10회 3세트 10kg').list[0][1]).toEqual(Array(3).fill({ isWarmup: false, addedWeightKg: 10, reps: 10 }));
+    expect(items('메트콘 쓰러스터 10회 43kg 풀업 10회 5라운드').list[0][1]).toEqual(Array(5).fill(w(43, 10)));
+  });
+  test('유산소 여러 구간', () => {
+    const c = (durationSec?: number, distanceKm?: number) => ({ isWarmup: false, ...(durationSec ? { durationSec } : {}), ...(distanceKm ? { distanceKm } : {}) });
+    expect(items('러닝 1km 5분, 1km 4분').list[0][1]).toEqual([c(300, 1), c(240, 1)]);
+    const g = say('유산소에 러닝 5km 30분 3km 20분', p).groups[0];
+    expect(g.session).toMatchObject({ kind: 'cardio', mode: 'sets' });
+    expect(g.items[0].sets).toEqual([c(1800, 5), c(1200, 3)]);
+    expect(say('유산소 러닝 400m 5세트', p).groups[0]).toMatchObject({ session: { rounds: 5 }, items: [{ sets: Array(5).fill(c(undefined, 0.4)) }] });
+    // 라운드가 정해진 세션에서는 못 쓴 구간을 알린다
+    expect(say('서킷에 러닝 1km 5분 1km 4분 3라운드', p).unknown).toEqual(['1km 4분']);
+  });
+  test('차례로 말한 세트', () => {
+    expect(items('벤치 1세트 60에 10회 2세트 70에 8회 3세트 80에 6회')).toEqual({ unknown: [], list: [['벤치프레스', [w(60, 10), w(70, 8), w(80, 6)]]] });
+    expect(items('벤치 1세트 60에 10회 2세트 8회').list[0][1]).toEqual([w(60, 10), w(60, 8)]);
+    expect(items('벤치 1세트 60에 10회').list[0][1]).toEqual([w(60, 10)]);
+  });
+  test('횟수 뒤의 시간은 세트가 아니다', () => {
+    expect(items('벤치 60에 8회 3세트 10분')).toEqual({ unknown: ['10분'], list: [['벤치프레스', Array(3).fill(w(60, 8))]] });
+    expect(items('메트콘 버피 100개 10분').unknown).toEqual(['10분']);
+  });
+  test.each(['메트콘 21-15-9회 쓰러스터 43kg 풀업', '메트콘 21-15-9로 쓰러스터 43kg 풀업', '메트콘 21-15-9 쓰러스터 43kg 풀업', '메트콘 21회 15회 9회 쓰러스터 43kg 풀업'])('%s', (t) => {
+    const plan = say(t, p);
+    expect(plan.unknown).toEqual([]);
+    expect(plan.groups[0].session).toMatchObject({ rounds: 3, reps: [21, 15, 9] });
+  });
+  test('세션 이름이 든 운동', () => {
+    for (const [t, name] of [['서킷 트레이닝 20분', '서킷 트레이닝'], ['카디오 바이크를 20분', '카디오 바이크']]) {
+      const { groups } = say(t, p);
+      expect(groups).toMatchObject([{ session: { id: 'base' }, items: [{ exercise: { name }, sets: [{ durationSec: 1200 }] }] }]);
+    }
+    expect(say('서킷에 푸시업 12회', p).groups[0].session.kind).toBe('circuit');
+  });
+  test('라운드로 바뀌며 말한 운동의 워밍업이 사라지면 알린다', () => {
+    const blocks = [at('base', bench.id, [w(40, 10, true), w(60, 8)])];
+    expect(say('벤치 60에 8회 5라운드', { ...p, blocks }).groups[0].loses).toBe(true);
+  });
+  test('빼기, 분:초, 단위 없는 초', () => {
+    expect(items('풀업 -20kg 8회 3세트')).toEqual({ unknown: ['-20kg'], list: [['풀업', r(8, 8, 8)]] });
+    expect(items('플랭크 1:30 3세트').list[0][1]).toEqual(Array(3).fill({ isWarmup: false, durationSec: 90 }));
+    expect(items('플랭크 60에 3세트').list[0][1]).toEqual(Array(3).fill({ isWarmup: false, durationSec: 60 }));
+  });
+  test('운동 이름 없이 세션과 숫자만 있으면 추가할 수 없다', () => {
+    expect(canApply(say('벤치 워밍업 40에 10회 60에 8회 3세트', p))).toBe(false);
+    expect(canApply(say('서킷 5라운드', p))).toBe(true);
+  });
+  test('빈 라운드 세션은 말한 세트 수가 라운드 수다', () => expect(say('슈퍼세트에 벤치 60에 8회 4세트, 푸시업 10회 4세트', p).groups[0]).toMatchObject({ session: { rounds: 4 }, items: [{ notes: [] }, { notes: [] }] }));
+});
+
+test('무작위로 말해도 라운드 세션의 세트 수가 어긋나지 않는다', () => {
+  let seed = 7; const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const names = all.map((e) => e.name); const kinds = ['', '서킷에 ', '메트콘에 21 15 9 ', '유산소에 ', '스트렝스에 '];
+  const nums = ['60에 8회 3세트', '12회', '4333', '30분', '1km 5분 1km 4분', '8회 60kg', '60초 2세트', '', '10 8 6', '4라운드'];
+  for (let k = 0; k < 3000; k++) {
+    const text = Array.from({ length: 1 + rnd(3) }, () => kinds[rnd(5)] + names[rnd(names.length)] + ' ' + nums[rnd(nums.length)]).join(', ');
+    const c = ctx({ sessions: [BASE, C, { ...M, reps: [21, 15, 9] }], sessionId: ['base', 'c', 'm'][rnd(3)], blocks: [at('base', bench.id, [w(40, 10, true), w(60, 8)]), at('c', push.id, r(10, 8, 6)), at('m', pull.id, r(21, 15, 9))] });
+    const plan = interpret(text, c);
+    if (!canApply(plan)) continue;
+    const d = applySpeech({ sessions: c.sessions, exercises: c.blocks }, plan, new Set(), (id) => all.find((e) => e.id === id));
+    for (const s of d.sessions) {
+      if (s.mode !== 'rounds') continue;
+      if (s.reps) expect(s.reps, text).toHaveLength(s.rounds!);
+      for (const b of d.exercises.filter((x) => x.sessionId === s.id)) expect(b.sets.length, text).toBe(s.rounds);
+    }
+    expect(new Set(d.exercises.map((b) => `${b.sessionId}:${b.exerciseId}`)).size, text).toBe(d.exercises.length);
+  }
+});

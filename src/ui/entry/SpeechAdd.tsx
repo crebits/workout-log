@@ -50,10 +50,13 @@ export function SpeechAdd(p: {
         const s = g.session;
         const title = g.isNew ? `${p.sessions.length + ++added}. ${SESSION_LABEL[s.kind]} (새 세션)` : sessionTitle(p.sessions, s.id);
         const rounds = s.mode === 'rounds' ? s.rounds : undefined;
+        const was = p.sessions.find((x) => x.id === s.id);
+        const now = was?.mode === 'rounds' ? was.rounds : undefined;
         return (
           <section key={s.id} aria-label={`${title} 알아들은 내용`}>
             <strong>{title}{rounds ? ` · ${rounds}라운드` : ''}{s.reps ? ` · ${s.reps.map((r) => r ?? '·').join('-')}회` : ''}</strong>
-            {g.loses && <p className="hint warn">라운드로 바뀌어 이 세션의 다른 운동은 무게가 첫 세트 값 하나로, 세트 수는 라운드 수로 맞춰지고 워밍업 세트는 사라집니다.</p>}
+            {g.loses && <p className="hint warn">라운드로 바뀌어 이 세션에 적어 둔 운동은 무게가 첫 세트 값 하나로, 세트 수는 라운드 수로 맞춰지고 워밍업 세트는 사라집니다.</p>}
+            {g.items.length === 0 && !g.changed && <p className="hint warn">이 세션에 넣을 운동 이름을 말해 주세요.</p>}
             <ul>
               {g.items.map((i, n) => {
                 const key = itemKey(g, i);
@@ -71,7 +74,7 @@ export function SpeechAdd(p: {
                     </div>
                     {i.exercise && i.existing && (
                       <div className="row">
-                        <span className="hint">지금: {describe(i.exercise, i.existing.sets, rounds)}</span>
+                        <span className="hint">지금: {describe(i.exercise, i.existing.sets, now)}</span>
                         {!rounds && (
                           <div className="seg" role="radiogroup" aria-label={`${i.exercise.name} 넣는 방법`}>
                             {[false, true].map((on) => (

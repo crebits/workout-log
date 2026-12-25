@@ -50,11 +50,17 @@ function takeUnit(s: string, whole: boolean): { unit: Unit; rest: string } | und
   return undefined;
 }
 
-/** 글을 낱말·숫자·세션 이름으로 나눈다. isName은 등록된 운동 이름과 똑같은 말인지 */
-export function tokenize(text: string, isName: (s: string) => boolean = () => false): Token[] {
+/** 낱말이 세션 종류나 한글 숫자로 읽히는지. 그런 낱말이 든 운동 이름은 먼저 묶어 둬야 한다 */
+export const readsAsOther = (w: string) => koreanNumber(w) !== undefined || KINDS.some(([re]) => w.match(re)?.[0] === w);
+
+/**
+ * 글을 낱말·숫자·세션 이름으로 나눈다.
+ * isName은 등록된 운동 이름과 똑같은 말인지, inName은 이어진 낱말이 등록된 이름의 일부인지
+ */
+export function tokenize(text: string, isName: (s: string) => boolean = () => false, inName: (words: string[]) => boolean = () => false): Token[] {
   const src = text.normalize('NFC').toLowerCase()
     // 받아쓰기가 4333을 4,333으로 적는 경우
-    .replace(/(?<![\d,.])(\d{1,3}),(\d{3})(?![\d,])/g, '$1$2')
+    .replace(/(^|[^\d,.])(\d{1,3}),(\d{3})(?![\d,])/g, '$1$2$3')
     .replace(/(슈퍼|수퍼)\s+(세트|셋트|셋)/g, '$1$2');
   const out: Token[] = [];
   const pushWord = (w: string) => {
@@ -67,16 +73,21 @@ export function tokenize(text: string, isName: (s: string) => boolean = () => fa
     }
     out.push({ t: 'word', text: w });
   };
-  const re = /(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)|([가-힣a-z\uE000-\uF8FF]+)|([,\n;/·]|\.(?=\s|$))/g;
+  const re = /(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)|(\d{1,3}):(\d{2})(?!\d)|(\d+(?:\.\d+)?)|([가-힣a-z\uE000-\uF8FF]+)|([,\n;/·]|\.(?=\s|$))/g;
   let end = 0;
   for (const m of src.matchAll(re)) {
     const attached = m.index === end && m.index > 0;
     end = m.index + m[0].length;
     const prev = out[out.length - 1];
     if (m[1]) { out.push({ t: 'unknown', text: m[0] }); continue; } // 5x5는 횟수×세트인지 세트×횟수인지 알 수 없다
-    if (m[3]) { out.push({ t: 'num', v: Number(m[3]), raw: m[3], text: m[3] }); continue; }
-    if (m[5]) { out.push({ t: 'sep' }); continue; }
-    const w = m[4];
+    if (m[3]) { out.push({ t: 'num', v: Number(m[3]) * 60 + Number(m[4]), raw: '', unit: 'sec', text: m[0] }); continue; }
+    if (m[5]) {
+      // "-20kg"의 빼기. 21-15-9처럼 숫자를 잇는 줄은 아니다
+      const minus = src[m.index - 1] === '-' && !/\d\s*$/.test(src.slice(0, m.index - 1));
+      out.push({ t: 'num', v: minus ? -Number(m[5]) : Number(m[5]), raw: m[5], text: minus ? `-${m[5]}` : m[5] }); continue;
+    }
+    if (m[7]) { out.push({ t: 'sep' }); continue; }
+    const w = m[6];
     // 숫자 바로 뒤의 말은 단위부터 본다 (붙여 쓰면 "12회스쿼트"도 나눈다)
     if (prev?.t === 'num' && !prev.unit) {
       if (AT.test(w)) { prev.unit = 'at'; prev.soft = false; prev.text += w; continue; }
@@ -90,6 +101,13 @@ export function tokenize(text: string, isName: (s: string) => boolean = () => fa
   // "백 익스텐션", "한 팔 로우"의 백·한·팔은 이름의 일부다
   for (let i = out.length - 1; i >= 0; i--) {
     const x = out[i]; const before = out[i - 1];
+    if (x.t === 'num' && x.v < 0) { out[i] = { t: 'unknown', text: x.text }; continue; }
+    if (x.t === 'num' && x.soft) {
+      const words = [x.text];
+      let hit = false;
+      for (let k = i + 1; !hit && out[k]?.t === 'word'; k++) { words.push((out[k] as { text: string }).text); hit = inName(words); }
+      if (hit) { out[i] = { t: 'word', text: x.text }; continue; }
+    }
     if (x.t === 'num' && x.soft && out[i + 1]?.t === 'word' && !(before?.t === 'num' && (!before.unit || before.unit === 'at') && !before.soft)) out[i] = { t: 'word', text: x.text };
   }
   return out;
