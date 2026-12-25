@@ -25,8 +25,29 @@ export interface Exercise extends BaseRecord {
   note: string;
 }
 
+/** general: 종류를 정하지 않은 기본 세션 */
+export type SessionKind = 'general' | 'warmup' | 'strength' | 'superset' | 'circuit' | 'metcon' | 'cardio';
+
+/** 일지·루틴 안에서 운동을 묶는 단위. 순서는 배열 순서 */
+export interface Session {
+  id: string;
+  kind: SessionKind;
+  /** 세트별로 적을지, 라운드 구성 하나와 라운드 수로 적을지 */
+  mode: 'sets' | 'rounds';
+  /** mode가 rounds일 때 */
+  rounds?: number;
+  /** 라운드마다 다른 공통 횟수(21-15-9). 길이는 rounds와 같다. 없으면 운동마다 자기 횟수 */
+  reps?: (number | null)[];
+  /** 메트콘 결과. 일지에만 있다 */
+  result?: { durationSec?: number; extraReps?: number };
+}
+
 export interface RoutineItem {
   exerciseId: string;
+  /** 없으면 기본 세션 */
+  sessionId?: string;
+  /** 세션의 공통 횟수를 따르지 않고 따로 적는지 */
+  ownReps?: boolean;
   order: number;
   targetRepsMin: number;
   targetRepsMax: number;
@@ -38,6 +59,7 @@ export interface Routine extends BaseRecord {
   intensity: 'heavy' | 'light' | null;
   order: number;
   items: RoutineItem[];
+  sessions?: Session[];
 }
 
 export interface WorkoutSet {
@@ -54,6 +76,10 @@ export interface WorkoutSet {
 
 export interface EntryExercise {
   exerciseId: string;
+  /** 없으면 기본 세션 */
+  sessionId?: string;
+  /** 세션의 공통 횟수를 따르지 않고 따로 적는지 */
+  ownReps?: boolean;
   order: number;
   sets: WorkoutSet[];
 }
@@ -64,6 +90,7 @@ export interface Entry extends BaseRecord {
   isDeload: boolean;
   memo: string;
   exercises: EntryExercise[];
+  sessions?: Session[];
 }
 
 export interface Settings {

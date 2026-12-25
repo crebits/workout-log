@@ -7,7 +7,7 @@ import { setMeasure } from '../../workout/measure';
 
 type NumField = 'weightKg' | 'reps' | 'durationSec' | 'addedWeightKg' | 'durationMin' | 'distanceKm' | 'avgHeartRate' | 'maxHeartRate' | 'avgCadence';
 
-function NumInput(p: { label: string; value: number | undefined; onChange(v: number | undefined): void; width?: string; integer?: boolean }) {
+export function NumInput(p: { label: string; value: number | undefined; onChange(v: number | undefined): void; width?: string; integer?: boolean; max?: number }) {
   const [text, setText] = useState(p.value === undefined ? '' : fmtNum(p.value));
   useEffect(() => {
     // 바깥에서 값이 바뀌었을 때만 표시를 맞춘다 (입력 중인 "62," 같은 중간 상태는 유지)
@@ -18,7 +18,8 @@ function NumInput(p: { label: string; value: number | undefined; onChange(v: num
     <input aria-label={p.label} inputMode={p.integer ? 'numeric' : 'decimal'} value={text} style={{ width: p.width ?? '4.2em' }}
       onChange={(e) => {
         // 정수 칸(횟수·심박 등)은 소수점 뒤를 버리고 숫자만 받는다
-        const v = p.integer ? e.target.value.replace(/[.,].*$/, '').replace(/\D/g, '') : e.target.value;
+        let v = p.integer ? e.target.value.replace(/[.,].*$/, '').replace(/\D/g, '') : e.target.value;
+        if (p.max !== undefined && (parseNum(v) ?? 0) > p.max) v = String(p.max);
         setText(v);
         p.onChange(parseNum(v));
       }} />

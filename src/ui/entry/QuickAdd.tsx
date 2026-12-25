@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_RANGE, repo } from '../../data/repo';
 import { parseNum } from '../../lib/number';
-import type { Entry, Exercise, ISODate, WorkoutSet } from '../../types';
+import type { Entry, Exercise, ISODate, Session, WorkoutSet } from '../../types';
 import { measureOf, unitLabel } from '../../workout/measure';
-import { buildQuickSets, isValidSetCount, quickDefaults, type QuickValues } from '../../workout/quickAdd';
-import { workingSets, countsForRecords } from '../../workout/records';
-import { nearestEntry } from '../../workout/nearest';
+import { buildQuickSets, isValidSetCount, lastWorking, quickDefaults, type QuickValues } from '../../workout/quickAdd';
+import { applyReps, follows, toRounds } from '../../workout/sessions';
 import { ExercisePicker } from '../exercise/ExercisePicker';
 import { fmtNum, summarizeSets } from './format';
 
@@ -15,6 +14,8 @@ const toText = (v: number | undefined) => (v === undefined ? '' : fmtNum(v));
 /** 운동 이름(자동완성) + 무게 + 횟수(또는 초) + 세트 수를 한 줄로 추가 */
 export function QuickAdd(p: {
   date: ISODate; entries: Entry[]; exercises: Map<string, Exercise>;
+  /** 이 칸이 있는 세션. 라운드 세션이면 세트 수 대신 라운드 수를 쓴다 */
+  session: Session;
   onAdd(ex: Exercise, sets: WorkoutSet[]): void;
   /** 운동을 골라 놓고 아직 추가하지 않은 상태인지 */
   onPendingChange?(pending: boolean): void;
@@ -23,11 +24,22 @@ export function QuickAdd(p: {
   // 단위를 바꾸면 live 목록이 갱신되므로 최신 운동 정보를 쓴다
   const ex = picked ? (p.exercises.get(picked.id) ?? picked) : null;
   const measure = measureOf(ex ?? undefined);
-  const defaults = useMemo(() => (ex ? quickDefaults(ex, p.entries, p.date) : null), [ex, p.entries, p.date]);
+  const target = useMemo(() => ({ session: p.session }), [p.session]);
+  const rounds = p.session.mode === 'rounds' ? p.session.rounds : undefined;
+  // 공통 횟수(21-15-9)를 따르면 횟수를 묻지 않는다
+  const reps = ex && follows(ex, {}, p.session) ? p.session.reps : undefined;
+  const defaults = useMemo(() => (ex ? quickDefaults(ex, p.entries, p.date, target) : null), [ex, p.entries, p.date, target]);
   const [text, setText] = useState<Record<Field, string>>({ weightKg: '', count: '', setCount: '', durationMin: '', distanceKm: '' });
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
 
-  useEffect(() => { p.onPendingChange?.(picked !== null); }, [picked, p]);
+  const { onPendingChange } = p;
+  const pending = picked !== null;
+  useEffect(() => {
+    if (!pending) return;
+    onPendingChange?.(true);
+    return () => onPendingChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending]);
 
   // 운동을 고르면 기본값으로 채운다
   useEffect(() => {
@@ -43,21 +55,21 @@ export function QuickAdd(p: {
 
   const last = useMemo(() => {
     if (!ex) return null;
-    const found = nearestEntry(p.entries.filter(countsForRecords), p.date, (x) => workingSets(x, ex.id).length > 0);
-    return found ? { date: found.entry.date, after: found.after, text: summarizeSets(ex, workingSets(found.entry, ex.id)) } : null;
-  }, [ex, p.entries, p.date]);
+    const found = lastWorking(ex, p.entries, p.date, target);
+    return found ? { date: found.date, after: found.after, text: summarizeSets(ex, found.sets) } : null;
+  }, [ex, p.entries, p.date, target]);
 
   if (!ex) return <ExercisePicker onPick={setPicked} />;
 
   const values: QuickValues = {
-    weightKg: parseNum(text.weightKg), count: parseNum(text.count), setCount: ex.type === 'cardio' ? 1 : (parseNum(text.setCount) ?? 0),
+    weightKg: parseNum(text.weightKg), count: parseNum(text.count), setCount: ex.type === 'cardio' || rounds ? 1 : (parseNum(text.setCount) ?? 0),
     durationMin: parseNum(text.durationMin), distanceKm: parseNum(text.distanceKm),
   };
   // 비어 있지 않은 칸이 숫자가 아니거나, 횟수·초가 정수가 아니면 추가할 수 없다
   const fields: Field[] = ex.type === 'cardio' ? ['durationMin', 'distanceKm'] : ['weightKg', 'count'];
   const parsable = fields.every((f) => text[f].trim() === '' || parseNum(text[f]) !== undefined);
-  const wholeCount = values.count === undefined || Number.isInteger(values.count);
-  const valid = parsable && wholeCount && (ex.type === 'cardio' || isValidSetCount(parseNum(text.setCount)));
+  const wholeCount = !!reps || values.count === undefined || Number.isInteger(values.count);
+  const valid = parsable && wholeCount && (ex.type === 'cardio' || !!rounds || isValidSetCount(parseNum(text.setCount)));
   const input = (f: Field, label: string, unit: string, width = '3.6em') => (
     <label className="field">
       <input aria-label={label} placeholder={label.replace(/\(.*\)/, '')} inputMode="decimal" value={text[f]} style={{ width }}
@@ -70,7 +82,7 @@ export function QuickAdd(p: {
     try {
       const changed = await repo.changeMeasure(ex.id, next);
       // 횟수/시간 칸만 새 단위의 지난 값으로 다시 채운다 (입력한 무게·세트 수는 유지)
-      const count = quickDefaults({ ...ex, measure: next }, p.entries, p.date).count;
+      const count = quickDefaults({ ...ex, measure: next }, p.entries, p.date, target).count;
       setText((t) => ({ ...t, count: toText(count) }));
       const r = DEFAULT_RANGE[next];
       setNotice(changed > 0
@@ -93,11 +105,13 @@ export function QuickAdd(p: {
           {input('distanceKm', '거리(km)', 'km')}
         </>) : (<>
           {input('weightKg', ex.type === 'weight' ? '무게' : '추가 무게', ex.type === 'weight' ? 'kg' : '+kg')}
+          {reps ? <span className="unit">{reps.map((r) => r ?? '·').join('-')}회</span> : (<>
           {input('count', measure === 'seconds' ? '시간(초)' : '횟수', '', '3.2em')}
           <button className="chip unit-toggle" aria-label="단위 바꾸기" title="횟수 ↔ 시간(초)" onClick={() => void toggleMeasure()}>{unitLabel(measure)}</button>
-          {input('setCount', '세트 수', '세트', '2.6em')}
+          </>)}
+          {rounds ? <span className="unit">× {rounds}라운드</span> : input('setCount', '세트 수', '세트', '2.6em')}
         </>)}
-        <button className="primary small-btn" disabled={!valid} onClick={() => { p.onAdd(ex, buildQuickSets(ex, values)); setPicked(null); }}>추가</button>
+        <button className="primary small-btn" disabled={!valid} onClick={() => { const sets = buildQuickSets(ex, values); const fit = rounds ? toRounds(sets, rounds, ex.type === 'cardio') : sets; p.onAdd(ex, reps ? applyReps(fit, reps) : fit); setPicked(null); }}>추가</button>
       </div>
       {notice && <p className={notice.tone === 'error' ? 'error' : 'hint'} role={notice.tone === 'error' ? 'alert' : 'status'}>{notice.text}</p>}
       {last && <p className="hint">{last.after ? '이후 기록' : '지난번'}: {last.text} ({last.date.slice(5).replace('-', '/')})</p>}

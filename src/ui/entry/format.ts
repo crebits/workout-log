@@ -1,4 +1,5 @@
 import type { Exercise, WorkoutSet } from '../../types';
+import type { ExerciseHint } from '../../workout/prefill';
 import { formatCount } from '../../workout/measure';
 
 const fmtNum = (n: number) => String(Math.round(n * 100) / 100);
@@ -25,6 +26,21 @@ export function summarizeSets(ex: Exercise, sets: WorkoutSet[]): string {
   const weights = new Set(work.map((s) => s.weightKg));
   if (weights.size === 1) return `${fmtNum(work[0].weightKg ?? 0)}kg × ${work.map((s) => formatCount(s)).join(',')}`;
   return work.map((s) => `${fmtNum(s.weightKg ?? 0)}×${formatCount(s)}`).join(', ');
+}
+
+/** 라운드로 적은 세트면 "5라운드 · 16kg × 15", 아니면 세트별 요약 */
+export function summarizeBlock(ex: Exercise, sets: WorkoutSet[], rounds?: number): string {
+  if (!rounds || rounds === 1) return summarizeSets(ex, sets);
+  const work = sets.filter((s) => !s.isWarmup);
+  const same = work.every((s) => s.reps === work[0].reps && s.durationSec === work[0].durationSec);
+  const text = summarizeSets(ex, same ? work.slice(0, 1) : work);
+  return text && `${rounds}라운드 · ${text}`;
+}
+
+/** "지난번: 80kg × 8,8,8 (12/10)" */
+export function hintText(ex: Exercise, h: ExerciseHint | undefined): string {
+  const last = h?.lastSets ? summarizeBlock(ex, h.lastSets, h.lastRounds) : '';
+  return last && `${h!.after ? '이후 기록' : '지난번'}: ${last}${h!.lastDate ? ` (${h!.lastDate.slice(5).replace('-', '/')})` : ''}`;
 }
 
 export { fmtNum };

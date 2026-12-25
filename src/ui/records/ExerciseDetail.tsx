@@ -3,7 +3,8 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import type { Entry, Exercise, Routine } from '../../types';
 import { compareISO } from '../../lib/date';
 import { chartSeries, metricsFor, type Metric } from '../../workout/series';
-import { summarizeSets, formatPace, fmtNum } from '../entry/format';
+import { summarizeBlock, formatPace, fmtNum } from '../entry/format';
+import { SESSION_LABEL, sessionOf } from '../../workout/sessions';
 import { routineTitle } from '../../workout/routineTitle';
 
 
@@ -43,12 +44,17 @@ export function ExerciseDetail(p: { exercise: Exercise; entries: Entry[]; routin
       <ul className="history">
         {rows.map((e) => {
           const r = e.routineId ? p.routines.get(e.routineId) : undefined;
-          const sets = e.exercises.filter((b) => b.exerciseId === p.exercise.id).flatMap((b) => b.sets);
+          // 세션이 있으면 세션마다 따로 보여준다
+          const what = e.exercises.filter((b) => b.exerciseId === p.exercise.id).map((b) => {
+            const s = sessionOf(e.sessions, b);
+            const text = summarizeBlock(p.exercise, b.sets, s?.mode === 'rounds' ? s.rounds : undefined);
+            return s && s.kind !== 'general' ? `${SESSION_LABEL[s.kind]} ${text}` : text;
+          }).join(' / ');
           return (
             <li key={e.id}>
               <button onClick={() => p.onOpenDate(e.date)}>
                 <span className="date">{e.date.slice(5).replace('-', '/')}</span>
-                <span className="what">{summarizeSets(p.exercise, sets)}</span>
+                <span className="what">{what}</span>
                 <span className="meta">
                   {r && <span>{routineTitle(r)}</span>}
                   {e.isDeload && <span className="tag warn">디로드</span>}
