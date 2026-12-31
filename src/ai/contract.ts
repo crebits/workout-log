@@ -51,6 +51,32 @@ const num = (x: unknown, ok: (n: number) => boolean): number => { need(typeof x 
 const count = (x: unknown): number => num(x, (n) => Number.isInteger(n) && n >= 1);
 const maybe = <T>(x: unknown, read: (v: unknown) => T): T | null => (x === null || x === undefined ? null : read(x));
 
+export const MAX_TEXT = 2000;
+const UNITS = ['reps', 'seconds']; const TYPES = ['weight', 'bodyweight', 'cardio'];
+
+/** 서버가 받은 요청을 확인한다. 모르는 항목은 AI에 넘기지 않게 버린다 */
+export function checkRequest(x: unknown): ParseRequest | null {
+  try {
+    const o = obj(x);
+    need(o.v === 1);
+    const text = str(o.text);
+    need(text.trim() !== '' && text.length <= MAX_TEXT);
+    const nth = (v: unknown, i: number) => num(v, (n) => n === i + 1);
+    const oneOf = <T extends string>(v: unknown, list: readonly string[]): T => { need(list.includes(str(v))); return v as T; };
+    const exercises = arr(o.exercises, obj).map((e, i) => ({
+      n: nth(e.n, i), name: str(e.name), type: oneOf<ExerciseType>(e.type, TYPES), unit: oneOf<'reps' | 'seconds'>(e.unit, UNITS),
+    }));
+    const within = (size: number) => (v: unknown) => num(v, (n) => Number.isInteger(n) && n >= 1 && n <= size);
+    const sessions = arr(o.sessions, obj).map((s, i) => ({
+      n: nth(s.n, i), kind: oneOf<SessionKind>(s.kind, SESSION_KINDS), rounds: maybe(s.rounds, within(MAX_ROUNDS)), exercises: arr(s.exercises, within(exercises.length)),
+    }));
+    return { v: 1, text, exercises, sessions, here: within(sessions.length)(o.here) };
+  } catch (e) {
+    if (e instanceof Bad) return null;
+    throw e;
+  }
+}
+
 /** AI의 답을 믿지 않고 하나씩 확인한다. 모양이나 값이 어긋나면 null. 무료 모델이 자주 빠뜨리는 빈 값은 채운다 */
 export function checkParse(x: unknown, req: ParseRequest): ParseResponse | null {
   const within = (size: number) => (v: unknown) => num(v, (n) => Number.isInteger(n) && n >= 1 && n <= size);

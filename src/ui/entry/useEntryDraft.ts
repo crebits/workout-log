@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { live, repo, type EntryDraft } from '../../data/repo';
+import { live, repo, type EntryDraft, type Prefilled } from '../../data/repo';
 import { computeStatus, type AppStatus } from '../../workout/status';
 import { buildPrefill, type ExerciseHint } from '../../workout/prefill';
 import { newPRs, type PRKey } from '../../workout/records';
@@ -7,9 +7,15 @@ import { blockKey, mergeSame, sessionOf, toSets, unwrap, wrap } from '../../work
 import { lastResult } from '../../workout/lookup';
 import { lastHint } from '../../workout/quickAdd';
 import { onPageHide } from '../../platform/lifecycle';
-import type { Entry, Exercise, ISODate, Routine, Settings } from '../../types';
+import type { Entry, EntryExercise, Exercise, ISODate, Routine, Settings } from '../../types';
 
 const SAVE_DELAY_MS = 300;
+
+const setsKey = (b: EntryExercise) => JSON.stringify(b.sets);
+const prefilledOf = (blocks: EntryExercise[]): Prefilled => Object.fromEntries(blocks.map((b) => [blockKey(b), setsKey(b)]));
+
+/** 말로 기록하기 직전의 상태 */
+interface Before { id: number; draft: EntryDraft; dirty: boolean; setsTouched: boolean; prefilled: Prefilled }
 
 export interface EntryDraftState {
   ready: boolean;
@@ -32,6 +38,14 @@ export interface EntryDraftState {
   selectRoutine(id: string | null): void;
   setDeload(on: boolean): void;
   confirmAsIs(): void;
+  /** 직접 고치거나 말로 기록한 운동(blockKey). 루틴이 미리 채우기만 한 운동은 빠진다 */
+  touched(): ReadonlySet<string>;
+  /** 말한 내용을 기록하고, 되돌릴 때 쓸 번호를 돌려준다. keys는 말한 운동 */
+  record(fn: (d: EntryDraft) => { draft: EntryDraft; keys: string[] }): number;
+  /** 지금 되돌릴 수 있는 기록의 번호. 그 뒤에 일지를 고치면 null */
+  undoId: number | null;
+  /** 마지막으로 말한 기록을 없던 일로 한다. 메모는 그대로 둔다 */
+  undo(): void;
   /** 대기 중인 저장을 실행한다. 실패하면 false */
   flush(): Promise<boolean>;
 }
@@ -41,7 +55,8 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
   const exercisesQ = live.exercises({ includeDeleted: true });
   const entriesQ = live.entries();
   const settingsQ = live.settings();
-  const loaded = routinesQ !== undefined && exercisesQ !== undefined && entriesQ !== undefined && settingsQ !== undefined;
+  const prefilledQ = live.prefilled(date);
+  const loaded = prefilledQ !== undefined && routinesQ !== undefined && exercisesQ !== undefined && entriesQ !== undefined && settingsQ !== undefined;
 
   const routinesRef = useRef<Routine[]>([]);
   routinesRef.current = routinesQ ?? [];
@@ -53,6 +68,8 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
   const [saveError, setSaveError] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const setsTouched = useRef(false);
+  const prefilled = useRef<Prefilled>({});
+  const [before, setBefore] = useState<Before | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,14 +105,16 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
       setDraft({ date, routineId: existing.routineId, isDeload: existing.isDeload, memo: existing.memo, sessions: fitted, exercises: merged });
       setDirty(true);
       setsTouched.current = true;
+      prefilled.current = prefilledQ!;
     } else {
       const routineId = status!.nextRoutineId;
       const deload = status!.deload.active;
       const { sessions, exercises: filled } = prefillFor(routineId, deload);
       setDraft({ date, routineId, isDeload: deload, memo: existing?.memo ?? '', sessions, exercises: filled });
+      prefilled.current = prefilledOf(filled);
     }
     setInitialized(true);
-  }, [loaded, initialized, entriesQ, date, status, prefillFor]);
+  }, [loaded, initialized, entriesQ, prefilledQ, date, status, prefillFor]);
 
   const flush = useCallback(async (): Promise<boolean> => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
@@ -107,7 +126,7 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
     // 확정 전에는 미리 채운 루틴·운동을 저장하지 않는다 (메모만). 휴식 날은 디로드 표시를 남기지 않는다
     const toSave = dirtyRef.current ? (isRest ? { ...d, isDeload: false, exercises: [], sessions: undefined } : { ...d, sessions: slim.sessions, exercises: slim.items }) : { ...d, routineId: null, isDeload: false, exercises: [], sessions: undefined };
     try {
-      await repo.saveEntry(toSave);
+      await repo.saveEntry(toSave, prefilled.current);
       setSaveError(false);
       return true;
     } catch {
@@ -129,8 +148,16 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
   }, [flush]);
 
   const update: EntryDraftState['update'] = useCallback((fn, opts) => {
-    setDraft((d) => { const next = fn(d); draftRef.current = next; return next; });
+    setDraft((d) => {
+      const next = fn(d);
+      // 고친 운동은 미리 채운 값이 아니게 된다
+      const was = new Map(d.exercises.map((b) => [blockKey(b), b]));
+      for (const b of next.exercises) { const old = was.get(blockKey(b)); if (!old || (old.sets !== b.sets && setsKey(old) !== setsKey(b))) delete prefilled.current[blockKey(b)]; }
+      draftRef.current = next;
+      return next;
+    });
     if (opts?.touchesSets !== false) {
+      setBefore(null);
       setsTouched.current = true;
       dirtyRef.current = true;
       setDirty(true);
@@ -144,6 +171,8 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
     const { sessions, exercises: filled } = prefillFor(id, draftRef.current.isDeload);
     const next = { ...draftRef.current, routineId: id, sessions, exercises: filled };
     setsTouched.current = false;
+    prefilled.current = prefilledOf(filled);
+    setBefore(null);
     setDraft(next);
     draftRef.current = next;
     if (routinesQ?.find((r) => r.id === id)?.kind === 'rest') { dirtyRef.current = true; setDirty(true); }
@@ -154,18 +183,53 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
     const d = draftRef.current;
     const p = setsTouched.current ? d : prefillFor(d.routineId, on);
     const next = { ...d, isDeload: on, sessions: p.sessions, exercises: p.exercises };
+    if (!setsTouched.current) prefilled.current = prefilledOf(p.exercises);
+    setBefore(null);
     setDraft(next);
     draftRef.current = next;
     if (dirtyRef.current) scheduleSave();
   }, [prefillFor, scheduleSave]);
 
   const confirmAsIs = useCallback(() => {
+    prefilled.current = {};
+    setBefore(null);
     dirtyRef.current = true;
     setsTouched.current = true;
     setDirty(true);
     pending.current = true;
     void flush();
   }, [flush]);
+
+  const touched = useCallback(() => new Set(draftRef.current.exercises.filter((b) => prefilled.current[blockKey(b)] !== setsKey(b)).map(blockKey)), []);
+  const lastId = useRef(0);
+  const record: EntryDraftState['record'] = useCallback((fn) => {
+    const id = ++lastId.current;
+    const old = draftRef.current;
+    setBefore({ id, draft: old, dirty: dirtyRef.current, setsTouched: setsTouched.current, prefilled: prefilled.current });
+    const { draft: next, keys } = fn(old);
+    prefilled.current = Object.fromEntries(Object.entries(prefilled.current).filter(([k]) => !keys.includes(k)));
+    draftRef.current = next;
+    setDraft(next);
+    setsTouched.current = true;
+    dirtyRef.current = true;
+    setDirty(true);
+    scheduleSave();
+    return id;
+  }, [scheduleSave]);
+  // 기록한 뒤 루틴이 정해지면(루틴 등록) 되돌릴 때 루틴까지 풀리므로 되돌리기를 없앤다
+  useEffect(() => { setBefore((b) => (b && b.draft.routineId !== draft.routineId ? null : b)); }, [draft.routineId]);
+  const undo = useCallback(() => {
+    if (!before) return;
+    const next = { ...before.draft, memo: draftRef.current.memo };
+    draftRef.current = next;
+    setDraft(next);
+    prefilled.current = before.prefilled;
+    setsTouched.current = before.setsTouched;
+    dirtyRef.current = before.dirty;
+    setDirty(before.dirty);
+    setBefore(null);
+    scheduleSave();
+  }, [before, scheduleSave]);
 
   const hints = useMemo(() => {
     const h: Record<string, ExerciseHint> = { ...prefillFor(draft.routineId, false).hints };
@@ -206,5 +270,6 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
   return {
     ready: loaded && initialized, draft, dirty, saveError, status, routines: routinesQ ?? [], exercises, entries: entriesQ ?? [],
     settings: settingsQ ?? null, hints, trophies, lastResults, update, selectRoutine, setDeload, confirmAsIs, flush,
+    touched, record, undoId: before?.id ?? null, undo,
   };
 }

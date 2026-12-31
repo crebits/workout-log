@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "deploy": "wrangler deploy",
     "eval": "tsx eval/run.ts",
     "typecheck": "tsc --noEmit"
   },

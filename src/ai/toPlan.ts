@@ -1,3 +1,4 @@
+import { FILLER } from '../workout/speechTokens';
 import type { Exercise, Session, WorkoutSet } from '../types';
 import { lastWorking } from '../workout/quickAdd';
 import { boxOf, buildGroup, findExercises, nameKey, PARTICLES, rank, sessionFor, type Bout, type Leg, type SpeechContext, type SpeechPlan, type Spoken, type SpokenItem } from '../workout/speech';
@@ -84,7 +85,8 @@ function toSpoken(i: ParsedItem, ex: Exercise, last: WorkoutSet[], unknown: stri
 
 /** AI의 답을 기록할 내용으로. 말하지 않은 값과 라운드는 지금 해석기와 같은 규칙으로 채운다 */
 export function toPlan(res: ParseResponse, refs: Refs, ctx: AiContext): AiPlan {
-  const unknown = [...res.unknown];
+  // AI가 못 알아들었다고 돌려준 것 중 "오늘", "했어" 같은 말은 묻지 않는다
+  const unknown = res.unknown.filter((u) => !u.split(/[\s.,!?~]+/).filter(Boolean).every((w) => FILLER.has(w) || /^했(?:는데|는데요|고요|지|습니다)$/.test(w)));
   const ambiguous: string[] = [];
   const picks: AiPlan['picks'] = [];
   const at = (ref: SessionRef) => (ref === null ? { session: boxOf(ctx), isNew: false }

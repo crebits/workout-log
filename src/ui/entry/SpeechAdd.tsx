@@ -1,4 +1,8 @@
 import { useMemo, useState } from 'react';
+import { confirmReasons } from '../../ai/confirm';
+import type { ParseResponse } from '../../ai/contract';
+import { currentRefs, type Refs } from '../../ai/request';
+import { toPlan } from '../../ai/toPlan';
 import type { Entry, EntryExercise, Exercise, ISODate, Session, WorkoutSet } from '../../types';
 import { formatCount } from '../../workout/measure';
 import { SESSION_LABEL } from '../../workout/sessions';
@@ -10,20 +14,27 @@ import { summarizeBlock } from './format';
 const FROM: Record<Source, string> = { now: '지금 값', last: '지난번 값', basic: '기본값' };
 const NEW = '__new__';
 
-const describe = (ex: Exercise, sets: WorkoutSet[], rounds?: number) => {
+export const describe = (ex: Exercise, sets: WorkoutSet[], rounds?: number) => {
   if (ex.type === 'weight' && sets.every((s) => s.weightKg === undefined)) {
     const counts = new Set(sets.map((s) => formatCount(s))).size === 1 && rounds ? sets.slice(0, 1) : sets;
     return `${rounds && rounds > 1 ? `${rounds}라운드 · ` : ''}${counts.map((s) => formatCount(s, true)).join(', ')}`;
   }
   return summarizeBlock(ex, sets, rounds) || '값 없음';
 };
-const filledText = (i: SpeechItem) => (['now', 'last', 'basic'] as const)
+export const filledText = (i: SpeechItem) => (['now', 'last', 'basic'] as const)
   .map((src) => { const what = i.filled.filter((f) => f.from === src).map((f) => f.what); return what.length ? `${what.join('·')}: ${FROM[src]}` : ''; }).filter(Boolean).join(' / ');
 
 /** 말하거나 붙여넣은 글을 알아들은 대로 보여주고, 확인을 받아 추가한다 */
 export function SpeechAdd(p: {
   text: string; date: ISODate; entries: Entry[]; exercises: Map<string, Exercise>;
   sessions: Session[]; blocks: EntryExercise[]; session: Session;
+  /** AI가 해석한 답. 없으면 정해진 규칙으로 해석한다 */
+  ai?: { res: ParseResponse; refs: Refs };
+  /** 기본 해석을 쓴 이유 */
+  notice?: string;
+  routineId?: string; touched?: ReadonlySet<string>;
+  /** 전에 고른 이름 */
+  aliases?: Record<string, string>;
   onApply(plan: SpeechPlan, append: ReadonlySet<string>): void;
   onCancel(): void;
 }) {
@@ -32,10 +43,15 @@ export function SpeechAdd(p: {
   /** 새로 등록하는 이름. said가 없으면 적은 글 전체가 이름이다 */
   const [creating, setCreating] = useState<{ name: string; said?: string } | null>(null);
   const live = useMemo(() => [...p.exercises.values()].filter((e) => !e.deletedAt).sort((a, b) => a.name.localeCompare(b.name, 'ko')), [p.exercises]);
-  const plan = useMemo(
-    () => interpret(p.text, { exercises: live, entries: p.entries, date: p.date, sessions: p.sessions, blocks: p.blocks, sessionId: p.session.id, choices }),
-    [p.text, live, p.entries, p.date, p.sessions, p.blocks, p.session.id, choices],
-  );
+  const { plan, reasons } = useMemo(() => {
+    const ctx = { exercises: live, entries: p.entries, date: p.date, sessions: p.sessions, blocks: p.blocks, sessionId: p.session.id, choices: { ...p.aliases, ...choices }, routineId: p.routineId, touched: p.touched };
+    const refs = p.ai && currentRefs(p.ai.refs, ctx);
+    if (!p.ai || !refs) return { plan: interpret(p.text, ctx), reasons: [] };
+    const ai = toPlan(p.ai.res, refs, ctx);
+    // 아래에서 따로 보여주는 이유는 뺀다
+    const shown = new Set(['no-exercise', 'unknown', 'loses', 'adjusted']);
+    return { plan: ai.plan, reasons: confirmReasons(p.text, p.ai.res, ai, ctx).filter((r) => !shown.has(r.code)) };
+  }, [p.text, live, p.entries, p.date, p.sessions, p.blocks, p.session.id, choices, p.ai, p.aliases, p.routineId, p.touched]);
   const unmatched = plan.groups.some((g) => g.items.some((i) => !i.exercise));
 
   if (creating) {
@@ -45,6 +61,8 @@ export function SpeechAdd(p: {
   let added = 0;
   return (
     <fieldset className="panel speech" role="group" aria-label="알아들은 내용">
+      {p.notice && <p className="hint warn" role="status">{p.notice}</p>}
+      {reasons.map((r) => <p key={r.code} className="hint warn">{r.text}</p>)}
       {plan.groups.length === 0 && <p className="hint">운동 이름과 숫자를 함께 말해 주세요.</p>}
       {plan.groups.map((g) => {
         const s = g.session;
