@@ -92,6 +92,11 @@ describe('운동 고르기', () => {
     expect(r.ambiguous).toEqual(['벤치']);
     expect(first(plan([{ said: '레그컬', or: [dead], bouts: b }])).exercise).toBeUndefined();
   });
+  test('AI가 못 골랐어도 이름이 맞는 운동이 있으면 고른다', () => {
+    expect(first(plan([{ said: '데드', bouts: b }]))).toMatchObject({ exercise: dead });
+    expect(first(plan([{ said: '루마니안 데드리프트', bouts: b }])).exercise).toBeUndefined();
+    expect(plan([{ said: '벤치', bouts: b }]).ambiguous).toEqual(['벤치']);
+  });
   test('오늘 있는 운동이 하나면 그것', () => {
     const r = plan([{ said: '벤치', ex: bench, bouts: b }], { blocks: [today(incline, w(50, 8))] });
     expect(first(r).exercise).toBe(incline);

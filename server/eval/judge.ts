@@ -21,7 +21,8 @@ export function judge(c: EvalCase, answer: unknown): Pick<RunRecord, 'verdict' |
   const ctx = evalContext(c);
   const { request, refs } = buildRequest(c.text, ctx);
   const res = checkParse(answer, request);
-  if (!res) return { verdict: 'wrong', reasons: ['format'], error: '형식이 어긋난 답' };
+  // 앱은 규칙 해석으로 확인 화면을 띄운다
+  if (!res) return { verdict: c.expect === 'confirm' ? 'correct' : 'wrong', reasons: ['format'], error: '형식이 어긋난 답' };
   const ai = toPlan(res, refs, ctx);
   const reasons = confirmReasons(c.text, res, ai, ctx);
   return { verdict: gradeAi(c, ai.plan, reasons), reasons: reasons.map((r) => r.code), got: planText(ai.plan) };

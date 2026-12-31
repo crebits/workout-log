@@ -1,6 +1,6 @@
 import { evalContext, EXERCISES } from '../../server/eval/fixtures';
 import type { EvalCase, RunRecord } from '../../server/eval/grade';
-import { fingerprint, idOf, resume } from '../../server/eval/judge';
+import { fingerprint, idOf, judge, resume } from '../../server/eval/judge';
 import type { ModelSpec } from '../../server/src/model';
 import type { ParseResponse } from '../../src/ai/contract';
 import { interpret } from '../../src/workout/speech';
@@ -18,6 +18,10 @@ test('저장한 답을 지금 기준으로 다시 채점한다', () => {
   expect(resume([rec()], spec, [c], 1)).toMatchObject([{ verdict: 'correct', reasons: [], ms: 100 }]);
   const strict = { ...c, expect: [{ name: '벤치프레스', sets: [w(60, 8)] }] };
   expect(resume([rec({ verdict: 'correct' })], spec, [strict], 1)).toMatchObject([{ verdict: 'silent' }]);
+});
+test('형식이 어긋난 답은 확인 화면으로 넘어가므로 확인해야 하는 문장에서는 정답이다', () => {
+  expect(judge(c, { v: 1 })).toMatchObject({ verdict: 'wrong', reasons: ['format'] });
+  expect(judge({ ...c, expect: 'confirm' }, { v: 1 })).toMatchObject({ verdict: 'correct', reasons: ['format'] });
 });
 test('답 없이 실패한 기록은 그대로 둔다', () => {
   expect(resume([rec({ answer: undefined, verdict: 'wrong', reasons: ['timeout'], error: '늦음' })], spec, [c], 1)).toMatchObject([{ verdict: 'wrong', reasons: ['timeout'], error: '늦음' }]);

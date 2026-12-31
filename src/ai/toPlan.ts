@@ -34,9 +34,8 @@ function pickExercise(i: ParsedItem, refs: Refs, ctx: SpeechContext, session: Se
   const picked = i.exercise === null ? undefined : byNumber(i.exercise);
   const named = findExercises(i.said, ctx, session);
   const key = nameKey(i.said);
-  // 목록에 없다고 답했으면 이름이 맞는 후보만 쓴다
-  const candidates = i.candidates.map(byNumber).filter((e) => picked || named.includes(e));
-  const pool = [...new Set([...(picked ? [picked] : []), ...candidates, ...(picked && named.includes(picked) ? named : [])])]
+  // 목록에 없다고 답했으면 AI의 후보 대신 이름이 맞는 운동에서만 찾는다
+  const pool = [...new Set([...(picked ? [picked] : []), ...(picked ? i.candidates.map(byNumber) : []), ...(!picked || named.includes(picked) ? named : [])])]
     .filter((e) => !isLonger(key, nameKey(e.name)));
   if (!pool.length) return { unsure: false };
   const exercise = rank(pool, key, ctx, session)[0];
