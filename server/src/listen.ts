@@ -13,7 +13,8 @@ const WAIT_MS = 3_000;
 const DECOY = '힙어덕션';
 const EXAMPLE = `${DECOY} 37.5에 17회 9세트. ${DECOY} 43에 19개씩 7세트.`;
 
-const digits = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).join(' ');
+/** 숫자와 그것이 세트 수인지. "5개"를 "5세트"로 들으면 숫자가 같아도 다른 기록이다 */
+const digits = (s: string) => [...s.matchAll(/(\d+(?:\.\d+)?)\s*(세트|셋)?/g)].map((m) => m[1] + (m[2] ? '세트' : '')).join(' ');
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function hear(ai: AiRunner, audio: string, prompt?: string): Promise<string> {
