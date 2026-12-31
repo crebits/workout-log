@@ -1,4 +1,6 @@
 import { checkParse, checkRequest, PARSE_SCHEMA, type ParseRequest, type ParseResponse } from '../../src/ai/contract';
+import { checkListen, MAX_AUDIO } from '../../src/ai/listen';
+import { listen } from './listen';
 import { AiError, complete, type AiErrorKind, type AiRunner, type ModelSpec } from './model';
 import { modelsFrom } from './models';
 import { parsePrompt } from './parsePrompt';
@@ -8,6 +10,7 @@ export interface Env { AI: AiRunner; /** wrangler secret put ACCESS_KEY */ ACCES
 const ORIGINS = ['https://crebits.github.io', 'http://localhost:5173', 'http://localhost:4173'];
 const MIN_KEY = 32;
 const MAX_BYTES = 64 * 1024;
+const MAX_LISTEN_BYTES = MAX_AUDIO + 8 * 1024;
 /** 앱은 12초를 기다린다 */
 const TOTAL_MS = 11_000;
 /** 대개 2초 안에 오지만 가끔 10초까지 걸린다. 이만큼 기다려도 없으면 하나 더 부르고 먼저 온 답을 쓴다 */
@@ -57,18 +60,27 @@ function parse(req: ParseRequest, models: ModelSpec[], ai: AiRunner): Promise<Pa
 
 async function answer(req: Request, env: Env): Promise<object | Fail> {
   const at = `${req.method} ${new URL(req.url).pathname}`;
-  if (at !== 'GET /v1/check' && at !== 'POST /v1/parse') return 'path';
+  if (at !== 'GET /v1/check' && at !== 'POST /v1/parse' && at !== 'POST /v1/listen') return 'path';
   if (!env.ACCESS_KEY || env.ACCESS_KEY.length < MIN_KEY) return 'config';
   if (!(await sameKey(req.headers.get('Authorization') ?? '', `Bearer ${env.ACCESS_KEY}`))) return 'key';
   let models: ModelSpec[];
   try { models = modelsFrom(env.PARSE_MODELS); } catch { return 'config'; }
   if (at === 'GET /v1/check') return { ok: true };
 
-  if (Number(req.headers.get('Content-Length') ?? 0) > MAX_BYTES) return 'size';
+  const max = at === 'POST /v1/listen' ? MAX_LISTEN_BYTES : MAX_BYTES;
+  if (Number(req.headers.get('Content-Length') ?? 0) > max) return 'size';
   const raw = await req.arrayBuffer();
-  if (raw.byteLength > MAX_BYTES) return 'size';
+  if (raw.byteLength > max) return 'size';
   let body: unknown;
   try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return 'request'; }
+  if (at === 'POST /v1/listen') {
+    const said = checkListen(body);
+    if (!said) return 'request';
+    const from = Date.now();
+    const heard = await listen(said, env.AI);
+    log('listen', Date.now() - from, typeof heard === 'string' ? heard : 'ok');
+    return typeof heard === 'string' ? (heard === 'limit' ? 'limit' : 'ai') : heard;
+  }
   const ask = checkRequest(body);
   return ask ? parse(ask, models, env.AI) : 'request';
 }

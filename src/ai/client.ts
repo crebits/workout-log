@@ -1,9 +1,12 @@
+import { checkHeard, type ListenRequest, type ListenResponse } from './listen';
 import { checkParse, type ParseRequest, type ParseResponse } from './contract';
 
 /** 내 서버 연결. 백업에 들어가지 않게 meta 테이블에 둔다 */
 export interface AiLink { url: string; key: string; /** 확실하면 확인 없이 바로 기록 */ auto: boolean }
 
 const TIMEOUT_MS = 12_000;
+/** 녹음은 올리는 시간이 더 든다 */
+const LISTEN_MS = 20_000;
 
 export class AiFail extends Error {
   constructor(readonly kind: 'key' | 'limit' | 'offline' | 'cancelled') { super(kind); this.name = 'AiFail'; }
@@ -19,11 +22,11 @@ export function cleanUrl(raw: string): string | null {
   } catch { return null; }
 }
 
-async function call(link: AiLink, path: string, body?: object, cancel?: AbortSignal): Promise<unknown> {
+async function call(link: AiLink, path: string, body?: object, cancel?: AbortSignal, timeoutMs = TIMEOUT_MS): Promise<unknown> {
   // AbortSignal.any·timeout이 없는 iOS가 있어 직접 잇는다
   const stop = new AbortController();
   const abort = () => stop.abort();
-  const timer = setTimeout(abort, TIMEOUT_MS);
+  const timer = setTimeout(abort, timeoutMs);
   cancel?.addEventListener('abort', abort);
   if (cancel?.aborted) abort();
   try {
@@ -47,6 +50,13 @@ async function call(link: AiLink, path: string, body?: object, cancel?: AbortSig
 /** 말한 문장을 해석한다. 실패는 모두 AiFail */
 export async function askParse(link: AiLink, request: ParseRequest, cancel?: AbortSignal): Promise<ParseResponse> {
   const res = checkParse(await call(link, '/v1/parse', request, cancel), request);
+  if (!res) throw new AiFail('offline');
+  return res;
+}
+
+/** 녹음한 말을 글로 바꾼다. 실패는 모두 AiFail */
+export async function askListen(link: AiLink, request: ListenRequest, cancel?: AbortSignal): Promise<ListenResponse> {
+  const res = checkHeard(await call(link, '/v1/listen', request, cancel, LISTEN_MS));
   if (!res) throw new AiFail('offline');
   return res;
 }

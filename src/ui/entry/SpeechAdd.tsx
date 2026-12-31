@@ -29,7 +29,7 @@ export const filledText = (i: SpeechItem) => (['now', 'last', 'basic'] as const)
 export function SpeechAdd(p: {
   text: string; date: ISODate; entries: Entry[]; exercises: Map<string, Exercise>;
   /** 이름을 바로잡기 전의 글 */
-  raw: string; fixes: NameFix[]; onRefuse(heard: string): void;
+  raw: string; unsure?: boolean; fixes: NameFix[]; onRefuse(heard: string): void;
   sessions: Session[]; blocks: EntryExercise[]; session: Session;
   /** AI가 해석한 답. 없으면 정해진 규칙으로 해석한다 */
   ai?: { res: ParseResponse; refs: Refs };
@@ -65,6 +65,7 @@ export function SpeechAdd(p: {
   return (
     <fieldset className="panel speech" role="group" aria-label="알아들은 내용">
       {p.notice && <p className="hint warn" role="status">{p.notice}</p>}
+      {p.unsure && <p className="hint warn">숫자가 또렷하게 들리지 않았어요. 맞는지 확인해 주세요.</p>}
       {p.fixes.map((f) => (
         <div className="row" key={f.heard}>
           <span className={f.known ? 'hint' : 'hint warn'}>이름을 바로잡았어요: {f.heard} → {f.name}</span>

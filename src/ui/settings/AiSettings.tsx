@@ -43,7 +43,7 @@ export function AiSettings() {
         <div className="row"><button className="primary" disabled={busy || !url.trim() || !key.trim()} onClick={() => void connect()}>{busy ? '확인 중…' : '연결 확인'}</button></div>
         {error && <p className="error" role="alert">{error}</p>}
       </>)}
-      <p className="muted small">연결하면 운동을 말로 적을 때 말한 문장, 운동 이름, 오늘 세션 구성을 내 서버의 AI로 보내요. 지난 기록과 메모는 보내지 않아요.</p>
+      <p className="muted small">연결하면 운동을 말로 적을 때 녹음한 말과 문장, 운동 이름, 오늘 세션 구성을 내 서버의 AI로 보내요. 녹음은 저장하지 않아요. 지난 기록과 메모는 보내지 않아요.</p>
     </div>
   </>);
 }
