@@ -6,6 +6,7 @@ import { toPlan } from '../../ai/toPlan';
 import type { Entry, EntryExercise, Exercise, ISODate, Session, WorkoutSet } from '../../types';
 import { formatCount } from '../../workout/measure';
 import { SESSION_LABEL } from '../../workout/sessions';
+import type { NameFix } from '../../workout/hearing';
 import { canApply, interpret, itemKey, type Source, type SpeechItem, type SpeechPlan } from '../../workout/speech';
 import { ExerciseForm } from '../exercise/ExerciseForm';
 import { sessionTitle } from './SessionHead';
@@ -27,6 +28,8 @@ export const filledText = (i: SpeechItem) => (['now', 'last', 'basic'] as const)
 /** 말하거나 붙여넣은 글을 알아들은 대로 보여주고, 확인을 받아 추가한다 */
 export function SpeechAdd(p: {
   text: string; date: ISODate; entries: Entry[]; exercises: Map<string, Exercise>;
+  /** 이름을 바로잡기 전의 글 */
+  raw: string; fixes: NameFix[]; onRefuse(heard: string): void;
   sessions: Session[]; blocks: EntryExercise[]; session: Session;
   /** AI가 해석한 답. 없으면 정해진 규칙으로 해석한다 */
   ai?: { res: ParseResponse; refs: Refs };
@@ -62,6 +65,12 @@ export function SpeechAdd(p: {
   return (
     <fieldset className="panel speech" role="group" aria-label="알아들은 내용">
       {p.notice && <p className="hint warn" role="status">{p.notice}</p>}
+      {p.fixes.map((f) => (
+        <div className="row" key={f.heard}>
+          <span className={f.known ? 'hint' : 'hint warn'}>이름을 바로잡았어요: {f.heard} → {f.name}</span>
+          <button className="chip" onClick={() => p.onRefuse(f.heard)}>아니에요</button>
+        </div>
+      ))}
       {reasons.map((r) => <p key={r.code} className="hint warn">{r.text}</p>)}
       {plan.groups.length === 0 && <p className="hint">운동 이름과 숫자를 함께 말해 주세요.</p>}
       {plan.groups.map((g) => {
@@ -118,7 +127,7 @@ export function SpeechAdd(p: {
         <button className="primary small-btn" disabled={!canApply(plan)} onClick={() => p.onApply(plan, append)}>모두 추가</button>
         <button className="chip" onClick={p.onCancel}>취소</button>
         {/* "3단 로우"처럼 숫자가 든 새 이름도 등록할 수 있게 */}
-        {unmatched && !p.text.trim().includes('\n') && <button className="chip" onClick={() => setCreating({ name: p.text.trim() })}>적은 글 전체를 운동 이름으로 등록</button>}
+        {unmatched && !p.raw.trim().includes('\n') && <button className="chip" onClick={() => setCreating({ name: p.raw.trim() })}>적은 글 전체를 운동 이름으로 등록</button>}
       </div>
     </fieldset>
   );

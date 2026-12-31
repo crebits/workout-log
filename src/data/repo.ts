@@ -144,6 +144,17 @@ export const repo = {
     });
   },
 
+  /** 잘못 받아 적힌 말 → 바로잡은 이름("100스커트" → "백스쿼트"). 확인받은 것만 */
+  getHeard: () => readMeta<Record<string, string>>('heard', {}),
+  async saveHeard(more: Record<string, string>): Promise<void> {
+    await db.transaction('rw', db.meta, async () => { await db.meta.put({ key: 'heard', value: { ...(await repo.getHeard()), ...more } }); });
+  },
+  async forgetHeard(words: string[]): Promise<void> {
+    await db.transaction('rw', db.meta, async () => {
+      await db.meta.put({ key: 'heard', value: Object.fromEntries(Object.entries(await repo.getHeard()).filter(([k]) => !words.includes(k))) });
+    });
+  },
+
   async getSettings(): Promise<Settings> {
     return (await db.settings.get('settings')) ?? { ...DEFAULT_SETTINGS, updatedAt: 0 };
   },
@@ -162,5 +173,6 @@ export const live = {
   settings: () => useLiveQuery(() => repo.getSettings(), []),
   aiLink: () => useLiveQuery(() => repo.getAiLink(), []),
   prefilled: (date: ISODate) => useLiveQuery(() => repo.getPrefilled(date), [date]),
+  heard: () => useLiveQuery(() => repo.getHeard(), []),
   aliases: () => useLiveQuery(() => repo.getAliases(), []),
 };
