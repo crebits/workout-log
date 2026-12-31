@@ -1,6 +1,6 @@
 # 운동일지
 
-아이폰 홈 화면에 설치해 쓰는 달력형 운동일지 PWA. 기록은 기기(IndexedDB)에만 저장됩니다.
+아이폰 홈 화면에 설치해 쓰는 달력형 운동일지 PWA. 기록은 기기(IndexedDB)에만 저장됩니다. AI를 연결하면 말한 문장, 운동 이름, 오늘 세션 구성을 내 서버로 보냅니다.
 
 - 루틴 순환(휴식 포함)과 다음 차례 알림
 - 지난번 같은 루틴 기록으로 미리 채우기, 목표 횟수 기반 "무게 올릴 차례"
@@ -22,6 +22,20 @@ npm run build && npm run preview   # http://localhost:4173/workout-log/
 1. GitHub에 `workout-log` 저장소를 만들고 push
 2. 저장소 Settings → Pages → Source: **GitHub Actions**
 3. `main`에 push하면 테스트·빌드 후 `https://<계정>.github.io/workout-log/`로 배포
+
+## AI 연결 (선택)
+
+말한 문장을 AI로 해석해 기록합니다. 연결하지 않아도 앱은 그대로 쓸 수 있습니다. Cloudflare 무료 요금제로 충분하며 Workers Paid에는 가입하지 않습니다.
+
+```bash
+cd server && npm install
+npx wrangler login
+npm run deploy
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' > ../../workout-log-ai-key.txt   # 저장소 밖에 보관
+npx wrangler secret put ACCESS_KEY < ../../workout-log-ai-key.txt
+```
+
+앱의 설정 → **AI 연결**에 배포된 주소와 접속 키를 넣습니다. 모델은 `server/wrangler.jsonc`의 `PARSE_MODELS`로 바꾸고, 바꾸기 전에 `npm run eval -- --model gemma`로 비교합니다.
 
 ## 아이폰 설치
 

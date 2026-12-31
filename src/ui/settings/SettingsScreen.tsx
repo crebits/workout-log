@@ -5,6 +5,7 @@ import * as files from '../../platform/files';
 import { parseNum } from '../../lib/number';
 import { formatDateTime, todayISO } from '../../lib/date';
 import type { Settings } from '../../types';
+import { AiSettings } from './AiSettings';
 import { ImportDialog } from './ImportDialog';
 
 function NumSetting(p: { label: string; value: number | undefined; onChange(v: number | undefined): void; suffix?: string }) {
@@ -83,6 +84,8 @@ export function SettingsScreen() {
         {importPlan && <ImportDialog plan={importPlan} onDone={(m) => { setImportPlan(null); setMessage(m); }} />}
         <NumSetting label="백업 알림 주기(일)" value={s.backupReminderDays} onChange={(v) => v && save({ backupReminderDays: v })} />
       </div>
+
+      <AiSettings />
 
       <h3>루틴</h3>
       <div className="panel">
