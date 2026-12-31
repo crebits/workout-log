@@ -184,3 +184,85 @@ test('연결하지 않으면 지금처럼 바로 알아들은 내용을 보여�
   expect(screen.queryByRole('button', { name: '되돌리기' })).toBeNull();
   expect(asked).toEqual([]);
 });
+
+const sayIn = async (name: string, text: string) => {
+  const s = within(await screen.findByRole('region', { name }));
+  fireEvent.change(s.getByLabelText('운동 추가'), { target: { value: text } });
+  fireEvent.click(await s.findByRole('button', { name: '기록' }));
+};
+const circuit = async (reps: number[], shared?: number[]) => {
+  const push = await make('푸시업', 'bodyweight'); await make('버피', 'bodyweight');
+  const sets = reps.map((n) => ({ isWarmup: false, reps: n }));
+  await repo.saveEntry({ date: DAY, routineId: null, isDeload: false, memo: '', sessions: [{ id: 'c', kind: 'circuit', mode: 'rounds', rounds: reps.length, ...(shared ? { reps: shared } : {}) }], exercises: [{ exerciseId: push.id, sessionId: 'c', order: 0, sets }] });
+  return { push, sets };
+};
+const FULL: Said = { ...BENCH, said: '벤치프레스' }; const FULL_SAY = '벤치프레스 65에 8회 3세트';
+
+test('등록된 이름 그대로면 다른 운동을 골라도 기억하지 않고, 기억된 것이 있어도 따르지 않는다', async () => {
+  await repo.saveAliases({ 벤치프레스: squat.id }); server([FULL]);
+  open(); await say(FULL_SAY); await done();
+  await waitFor(async () => expect(await setsOf(bench)).toHaveLength(3));
+  expect(await setsOf(squat)).toBeUndefined();
+  fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
+  await waitFor(async () => expect(await repo.getAliases()).toEqual({}));
+  await repo.saveAiLink({ url: 'https://a.workers.dev', key: 'k', auto: false });
+  await waitFor(async () => expect((await repo.getAiLink())?.auto).toBe(false));
+  await new Promise((r) => setTimeout(r, 50));
+  fireEvent.click(await screen.findByRole('button', { name: '기록' })); await asks();
+  fireEvent.change(screen.getByLabelText('벤치프레스 운동 고르기'), { target: { value: squat.id } });
+  fireEvent.click(screen.getByRole('button', { name: '모두 추가' })); await done();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(await repo.getAliases()).toEqual({});
+});
+test('잘못 기억한 이름은 되돌리면 잊고, 다시 고르면 바뀐다', async () => {
+  await repo.saveAliases({ 빅벤치: squat.id });
+  server([{ said: '빅벤치', name: '벤치프레스', bouts: [bout(65, [8], 3)] }]);
+  open(); await say('빅벤치 65에 8회 3세트'); await done();
+  fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
+  await waitFor(async () => expect(await repo.getAliases()).toEqual({}));
+  await new Promise((r) => setTimeout(r, 50));
+  fireEvent.click(await screen.findByRole('button', { name: '기록' })); await asks();
+  fireEvent.click(screen.getByRole('button', { name: '모두 추가' })); await done();
+  await waitFor(async () => expect(await repo.getAliases()).toEqual({ 빅벤치: bench.id }));
+});
+
+test('말하지 않은 운동에 적어 둔 값이 바뀌면 묻는다', async () => {
+  const { push, sets } = await circuit([20, 18, 15, 12, 10]);
+  server([{ said: '버피', name: '버피', session: 'circuit', bouts: [bout(null, [10])] }], { sessions: [{ session: 'circuit', rounds: 3, reps: null }] });
+  open(); await sayIn('1. 서킷', '서킷 3라운드 버피 10개');
+  expect(within(await asks()).getByText(/적어 둔 다른 운동의 값도 바뀌어요: 푸시업/)).toBeInTheDocument();
+  expect(await setsOf(push)).toEqual(sets);
+});
+test('공통 횟수가 바뀌어도 묻는다', async () => {
+  const { push, sets } = await circuit([21, 15, 9], [21, 15, 9]);
+  server([{ said: '버피', name: '버피', session: 'circuit' }], { sessions: [{ session: 'circuit', rounds: null, reps: [10, 8, 6] }] });
+  open(); await sayIn('1. 서킷', '서킷 10 8 6 버피');
+  expect(within(await asks()).getByText(/적어 둔 다른 운동의 값도 바뀌어요: 푸시업/)).toBeInTheDocument();
+  expect(await setsOf(push)).toEqual(sets);
+});
+test('라운드 수 칸을 누른 채 기록돼도 이어서 고칠 때 기록한 값이 남는다', async () => {
+  const { push, sets } = await circuit([12, 12, 12]);
+  await repo.saveEntry({ ...(await repo.getEntry(DAY))! }, { [`c:${push.id}`]: JSON.stringify(sets) });
+  const { hold, go } = later(); server([{ said: '푸시업', name: '푸시업', bouts: [bout(null, [20])] }], { hold });
+  open(); await sayIn('1. 서킷', '푸시업 20개'); await screen.findByText('해석 중…');
+  const r = screen.getByLabelText('1. 서킷 라운드 수'); fireEvent.focus(r);
+  go(); await done();
+  fireEvent.change(r, { target: { value: '4' } });
+  await waitFor(async () => expect((await setsOf(push))?.map((s) => s.reps)).toEqual([20, 20, 20, 20]));
+});
+test('입력하는 중에 기록돼도 그 칸이 닫히지 않는다', async () => {
+  await withRoutine(); const { hold, go } = later(); server([BENCH], { hold });
+  open(); await say(); await screen.findByText('해석 중…');
+  fireEvent.click(screen.getByText('바벨 스쿼트'));
+  const box = (await screen.findAllByLabelText(/무게/)).pop()!; box.focus();
+  fireEvent.change(box, { target: { value: '9' } });
+  go(); await done();
+  expect(document.contains(box)).toBe(true);
+});
+test('기록한 뒤 루틴으로 등록하면 되돌리기가 사라진다', async () => {
+  server([BENCH]); open(); await say(); await done();
+  fireEvent.click(screen.getByRole('button', { name: /루틴 등록/ }));
+  fireEvent.change(screen.getByLabelText('새 루틴 이름'), { target: { value: '가슴' } });
+  fireEvent.click(screen.getByRole('button', { name: '새 루틴으로 저장' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: '되돌리기' })).toBeNull());
+});

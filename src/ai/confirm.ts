@@ -1,13 +1,13 @@
 import { MAX_SET_COUNT } from '../workout/quickAdd';
 import { computePRs } from '../workout/records';
 import { blockKey, countsReps, follows } from '../workout/sessions';
-import { boxOf, canApply, findExercises, parseTokens, sessionFor } from '../workout/speech';
+import { applySpeech, boxOf, canApply, findExercises, parseTokens, sessionFor } from '../workout/speech';
 import type { Token } from '../workout/speechTokens';
 import type { ParseResponse } from './contract';
 import { addsLastSet, compareNumbers, matchWords } from './spoken';
 import type { AiContext, AiPlan } from './toPlan';
 
-export type ConfirmCode = 'no-exercise' | 'unknown' | 'ambiguous' | 'guess' | 'invented' | 'unused' | 'missing' | 'sets' | 'session' | 'no-count' | 'no-record' | 'heavy' | 'range' | 'touched' | 'loses' | 'adjusted';
+export type ConfirmCode = 'no-exercise' | 'unknown' | 'ambiguous' | 'guess' | 'invented' | 'unused' | 'missing' | 'sets' | 'session' | 'no-count' | 'no-record' | 'heavy' | 'range' | 'touched' | 'others' | 'loses' | 'adjusted';
 export interface ConfirmReason { code: ConfirmCode; text: string }
 
 const HEAVY = 1.2;
@@ -28,6 +28,7 @@ const SAY: Record<ConfirmCode, (w: string) => string> = {
   heavy: (w) => `최고 무게보다 많이 무거워요: ${w}`,
   range: (w) => `횟수나 세트 수가 너무 많아요: ${w}`,
   touched: (w) => `오늘 이미 적은 운동이에요: ${w}`,
+  others: (w) => `적어 둔 다른 운동의 값도 바뀌어요: ${w}`,
   loses: () => '라운드로 바꾸면 적어 둔 값이 사라져요',
   adjusted: (w) => w,
 };
@@ -93,5 +94,15 @@ export function confirmReasons(text: string, res: ParseResponse, ai: AiPlan, ctx
     if (i.notes.length) add('adjusted', ...i.notes);
   }
   if (plan.groups.some((g) => g.loses)) add('loses');
+  // 라운드 수나 공통 횟수가 바뀌면 말하지 않은 운동의 세트도 따라 바뀐다
+  if (ctx.touched && canApply(plan)) {
+    const exOf = (id: string) => ctx.exercises.find((e) => e.id === id);
+    const after = applySpeech({ sessions: ctx.sessions, exercises: ctx.blocks }, plan, new Set(), exOf);
+    for (const b of ctx.blocks) {
+      const key = blockKey(b);
+      if (!ctx.touched.has(key) || after.keys.includes(key)) continue;
+      if (JSON.stringify(after.exercises.find((x) => blockKey(x) === key)?.sets) !== JSON.stringify(b.sets)) add('others', exOf(b.exerciseId)?.name ?? '운동');
+    }
+  }
   return [...found].map(([code, what]) => ({ code, text: SAY[code](what.join(', ')) }));
 }

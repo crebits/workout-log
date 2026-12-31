@@ -11,7 +11,7 @@ const MAX_BYTES = 64 * 1024;
 /** 앱은 12초를 기다린다 */
 const TOTAL_MS = 11_000;
 /** 대개 2초 안에 오지만 가끔 10초까지 걸린다. 이만큼 기다려도 없으면 하나 더 부르고 먼저 온 답을 쓴다 */
-const SLOW_MS = 4_000;
+const SLOW_MS = 2_500;
 
 type Fail = 'key' | 'config' | 'origin' | 'request' | 'path' | 'size' | 'limit' | 'ai';
 const STATUS: Record<Fail, number> = { key: 401, config: 500, origin: 403, request: 400, path: 404, size: 413, limit: 429, ai: 502 };

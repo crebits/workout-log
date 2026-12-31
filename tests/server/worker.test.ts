@@ -99,14 +99,14 @@ describe('모델이 하나일 때', () => {
     expect((await handle(req(), bad.env)).status).toBe(502);
     expect(bad.called).toEqual([A, A]);
   });
-  test('4초 안에 답이 없으면 하나 더 불러 먼저 온 답을 쓴다', async () => {
+  test('2.5초 안에 답이 없으면 하나 더 불러 먼저 온 답을 쓴다', async () => {
     vi.useFakeTimers();
     try {
       let n = 0;
       const env = server(undefined, { ...only, AI: { run: () => (++n === 1 ? new Promise(() => {}) : Promise.resolve({ response: answer })) } }).env;
       const r = handle(req(), env);
       await vi.waitFor(() => expect(n).toBe(1));
-      await vi.advanceTimersByTimeAsync(3900); expect(n).toBe(1);
+      await vi.advanceTimersByTimeAsync(2400); expect(n).toBe(1);
       await vi.advanceTimersByTimeAsync(200);
       expect((await r).status).toBe(200);
     } finally { vi.useRealTimers(); }

@@ -216,6 +216,8 @@ export function useEntryDraft(date: ISODate): EntryDraftState {
     scheduleSave();
     return id;
   }, [scheduleSave]);
+  // 기록한 뒤 루틴이 정해지면(루틴 등록) 되돌릴 때 루틴까지 풀리므로 되돌리기를 없앤다
+  useEffect(() => { setBefore((b) => (b && b.draft.routineId !== draft.routineId ? null : b)); }, [draft.routineId]);
   const undo = useCallback(() => {
     if (!before) return;
     const next = { ...before.draft, memo: draftRef.current.memo };

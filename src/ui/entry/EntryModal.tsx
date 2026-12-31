@@ -227,7 +227,10 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
                     routineId={s.draft.routineId} touched={s.touched} undoId={s.undoId} onUndo={s.undo}
                     onSpeech={(plan, append) => s.record((d) => {
                       const next = applySpeech({ sessions: d.sessions ?? [], exercises: d.exercises }, plan, append, (id) => s.exercises.get(id));
-                      if (next.keys.length) setOpenKey(next.keys[0]);
+                      // 답을 기다리며 다른 칸을 고치고 있으면 그 칸을 닫지 않는다
+                      const typing = document.activeElement?.matches('input, select');
+                      if (next.keys.length) setOpenKey(typing ? opened : next.keys[0]);
+                      roundsFrom.current = null; // 기록하기 전 값으로 되돌아가지 않게
                       const { sessions: list, items } = wrap(next.sessions, next.exercises);
                       return { draft: { ...d, sessions: list, exercises: items }, keys: next.keys };
                     })}

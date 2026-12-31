@@ -6,7 +6,7 @@ import type { Entry, EntryExercise, Exercise, ISODate, Session, WorkoutSet } fro
 import { measureOf, unitLabel } from '../../workout/measure';
 import { buildQuickSets, isValidSetCount, lastWorking, quickDefaults, type QuickValues } from '../../workout/quickAdd';
 import { applyReps, follows, toRounds } from '../../workout/sessions';
-import { boxOf, findExercises, isSpeech, type SpeechPlan } from '../../workout/speech';
+import { boxOf, findExercises, isSpeech, nameKey, type SpeechPlan } from '../../workout/speech';
 import { ExercisePicker } from '../exercise/ExercisePicker';
 import { AiSpeech } from './AiSpeech';
 import { SpeechAdd } from './SpeechAdd';
@@ -50,24 +50,35 @@ export function QuickAdd(p: {
   const speech = useMemo(() => isSpeech(said, [...p.exercises.values()]), [said, p.exercises]);
 
   const link = live.aiLink();
-  const aliases = live.aliases();
+  const saved = live.aliases();
+  /** 전에 고른 이름. 등록된 이름과 똑같은 말은 늘 그 운동이고, 지운 운동은 다시 고르게 한다 */
+  const aliases = useMemo(() => {
+    const alive = [...p.exercises.values()].filter((e) => !e.deletedAt);
+    return Object.fromEntries(Object.entries(saved ?? {}).filter(([name, id]) => alive.some((e) => e.id === id) && !alive.some((e) => nameKey(e.name) === nameKey(name))));
+  }, [saved, p.exercises]);
   /** 마지막으로 말해서 기록한 것. 그 뒤에 일지를 고치면 되돌릴 수 없어 숨긴다 */
-  const [spoken, setSpoken] = useState<{ id: number; text: string; plan: SpeechPlan; append: ReadonlySet<string>; learned: string[] } | null>(null);
+  const [spoken, setSpoken] = useState<{ id: number; text: string; plan: SpeechPlan; append: ReadonlySet<string>; sessions: Session[]; names: string[] } | null>(null);
   const apply = (plan: SpeechPlan, append: ReadonlySet<string>) => {
     const id = p.onSpeech(plan, append);
     if (link) {
       // 등록된 이름과 다르게 부르는 말은 기억해 두고 다시 묻지 않는다
       const ctx = { exercises: [...p.exercises.values()], entries: p.entries, date: p.date, sessions: p.sessions, blocks: p.blocks, sessionId: p.session.id };
-      const more = Object.fromEntries(plan.groups.flatMap((g) => g.items).filter((i) => i.exercise && aliases?.[i.said] !== i.exercise.id && !findExercises(i.said, ctx, boxOf(ctx)).some((e) => e.id === i.exercise!.id)).map((i) => [i.said, i.exercise!.id]));
+      const items = plan.groups.flatMap((g) => g.items);
+      const exact = (name: string) => ctx.exercises.some((e) => !e.deletedAt && nameKey(e.name) === nameKey(name));
+      const more = Object.fromEntries(items.filter((i) => i.exercise && !exact(i.said) && !findExercises(i.said, ctx, boxOf(ctx)).some((e) => e.id === i.exercise!.id)).map((i) => [i.said, i.exercise!.id]));
+      // 전에 기억한 것과 다르게 골랐으면 옛것은 버린다
+      const stale = items.filter((i) => saved?.[i.said] && saved[i.said] !== i.exercise?.id && !more[i.said]).map((i) => i.said);
+      if (stale.length) void repo.forgetAliases(stale);
       if (Object.keys(more).length) void repo.saveAliases(more);
-      setSpoken({ id, text: said, plan, append, learned: Object.keys(more) });
+      setSpoken({ id, text: said, plan, append, sessions: p.sessions, names: items.map((i) => i.said) });
     }
     setSaid('');
   };
   const undo = () => {
     if (!spoken) return;
     p.onUndo();
-    if (spoken.learned.length) void repo.forgetAliases(spoken.learned);
+    // 이름을 잘못 기억해서 되돌렸을 수 있으니 이번에 쓴 이름은 다음에 다시 확인한다
+    void repo.forgetAliases(spoken.names);
     // 고쳐서 다시 말할 수 있게 글을 돌려준다. 그 사이 새로 적은 글은 지우지 않는다
     setSaid((t) => t || spoken.text);
     setSpoken(null);
@@ -104,10 +115,10 @@ export function QuickAdd(p: {
     return (<>
       <ExercisePicker onPick={setPicked} text={said} onText={setSaid} sentence={speech && link !== undefined && (link
         // 글을 고치면 새로 시작한다. 해석 중이던 답은 버린다
-        ? <AiSpeech key={said} {...common} link={link} aliases={aliases ?? {}} routineId={p.routineId ?? undefined} touched={p.touched} />
+        ? <AiSpeech key={said} {...common} link={link} aliases={aliases} routineId={p.routineId ?? undefined} touched={p.touched} />
         : <SpeechAdd {...common} />
       )} />
-      {spoken && spoken.id === p.undoId && <SpeechResult plan={spoken.plan} append={spoken.append} sessions={p.sessions} onUndo={undo} />}
+      {spoken && spoken.id === p.undoId && <SpeechResult plan={spoken.plan} append={spoken.append} sessions={spoken.sessions} onUndo={undo} />}
     </>);
   }
 
