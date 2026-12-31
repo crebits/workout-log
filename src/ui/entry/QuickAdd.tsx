@@ -6,12 +6,15 @@ import type { Entry, EntryExercise, Exercise, ISODate, Session, WorkoutSet } fro
 import { measureOf, unitLabel } from '../../workout/measure';
 import { buildQuickSets, isValidSetCount, lastWorking, quickDefaults, type QuickValues } from '../../workout/quickAdd';
 import { fixNames, type NameFix } from '../../workout/hearing';
+import { MAX_NAMES } from '../../ai/listen';
+import { canRecord } from '../../platform/recorder';
 import { applyReps, follows, toRounds } from '../../workout/sessions';
 import { boxOf, findExercises, isSpeech, nameKey, type SpeechPlan } from '../../workout/speech';
 import { ExercisePicker } from '../exercise/ExercisePicker';
 import { AiSpeech } from './AiSpeech';
 import { SpeechAdd } from './SpeechAdd';
 import { SpeechResult } from './SpeechResult';
+import { VoiceButton } from './VoiceButton';
 import { fmtNum, summarizeSets } from './format';
 
 type Field = 'weightKg' | 'count' | 'setCount' | 'durationMin' | 'distanceKm';
@@ -58,6 +61,16 @@ export function QuickAdd(p: {
     () => (speech ? fixNames(said, [...p.exercises.values()], heard ?? {}, refused.text === said ? refused.words : []) : { text: said, fixes: [] }),
     [speech, said, p.exercises, heard, refused],
   );
+
+  /** AI가 받아 적은 글. 고치지 않았으면 이어서 해석한다 */
+  const [heardText, setHeardText] = useState<{ text: string; sure: boolean } | null>(null);
+  const voice = heardText && heardText.text === said ? heardText : null;
+  /** 받아 적을 때 알려 줄 이름: 오늘 하는 운동, 최근에 한 운동 순 */
+  const names = useMemo(() => {
+    const recent = [...p.entries].filter((e) => !e.deletedAt).sort((a, b) => b.date.localeCompare(a.date)).flatMap((e) => e.exercises.map((x) => x.exerciseId));
+    const ids = new Set([...p.blocks.map((b) => b.exerciseId), ...recent, ...p.exercises.keys()]);
+    return [...ids].flatMap((id) => { const e = p.exercises.get(id); return e && !e.deletedAt ? [e.name] : []; }).slice(0, MAX_NAMES);
+  }, [p.entries, p.blocks, p.exercises]);
 
   const link = live.aiLink();
   const saved = live.aliases();
@@ -131,9 +144,10 @@ export function QuickAdd(p: {
     return (<>
       <ExercisePicker onPick={setPicked} text={said} onText={setSaid} sentence={speech && link !== undefined && heard !== undefined && (link
         // 글을 고치면 새로 시작한다. 해석 중이던 답은 버린다
-        ? <AiSpeech key={[said, ...no].join('\n')} {...common} start={no.length > 0} link={link} aliases={aliases} routineId={p.routineId ?? undefined} touched={p.touched} />
+        ? <AiSpeech key={[said, ...no].join('\n')} {...common} start={no.length > 0 || !!voice} unsure={voice?.sure === false} link={link} aliases={aliases} routineId={p.routineId ?? undefined} touched={p.touched} />
         : <SpeechAdd {...common} />
       )} />
+      {link && !said && canRecord() && <VoiceButton link={link} names={names} onHeard={(r) => { setHeardText(r); setSaid(r.text); }} />}
       {spoken && spoken.id === p.undoId && <SpeechResult plan={spoken.plan} append={spoken.append} sessions={spoken.sessions} fixes={spoken.fixes} onUndo={undo} />}
     </>);
   }

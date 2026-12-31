@@ -165,6 +165,8 @@ textarea { width: 100%; resize: vertical; }
 
 .picker textarea { width: 100%; resize: none; line-height: 1.4; }
 .picker .speech { margin-top: 6px; }
+.voice { margin-top: 6px; display: grid; gap: 4px; }
+.voice p { margin: 0; }
 .picker .speech ul { margin: 6px 0 0; padding: 0; border: 0; background: none; display: grid; gap: 10px; }
 .picker .speech li { padding: 0; cursor: auto; display: grid; gap: 4px; }
 .picker .speech li:active, .picker .speech li:hover { background: none; }

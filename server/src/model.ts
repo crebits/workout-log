@@ -22,7 +22,7 @@ const KINDS: [RegExp, AiErrorKind][] = [
   [/JSON Mode couldn'?t be met/i, 'format'],
 ];
 
-function toAiError(e: unknown): AiError {
+export function toAiError(e: unknown): AiError {
   if (e instanceof AiError) return e;
   const message = e instanceof Error ? e.message : String(e);
   return new AiError(KINDS.find(([re]) => re.test(message))?.[1] ?? 'other', message);
