@@ -1,6 +1,15 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "workout-log-ai",
+  "main": "src/index.ts",
   "compatibility_date": "2026-12-30",
-  "ai": { "binding": "AI", "remote": true }
+  "workers_dev": true,
+  "preview_urls": false,
+  // 요청 기록을 Cloudflare에 쌓지 않는다. 볼 때는 `npx wrangler tail`
+  "observability": { "enabled": false },
+  "ai": { "binding": "AI", "remote": true },
+  "vars": {
+    // 부르는 순서. 바꾸기 전에 `npm run eval`로 견준다
+    "PARSE_MODELS": "workers-ai:@cf/google/gemma-4-26b-a4b-it"
+  }
 }

@@ -5,18 +5,13 @@ import { PARSE_SCHEMA } from '../../src/ai/contract';
 import { buildRequest } from '../../src/ai/request';
 import { interpret } from '../../src/workout/speech';
 import { AiError, complete, type AiRunner, type Completion, type JsonMode, type ModelSpec } from '../src/model';
+import { MODELS } from '../src/models';
 import { parsePrompt } from '../src/parsePrompt';
 import { CASES } from './cases';
 import { evalContext } from './fixtures';
 import { expectedText, gradeRules, planText, summarize, type EvalCase, type RunRecord } from './grade';
 import { fingerprint, idOf, judge, resume } from './judge';
 
-/** json은 --probe로 모델마다 되는 방법을 찾아 정한다 */
-const MODELS: Record<string, ModelSpec> = {
-  glm: { id: '@cf/zai-org/glm-4.7-flash', json: 'schema', maxTokens: 4000, thinking: false },
-  gemma: { id: '@cf/google/gemma-4-26b-a4b-it', json: 'schema', maxTokens: 4000, thinking: false },
-  llama: { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', json: 'schema', maxTokens: 2000 },
-};
 const TIMEOUT_MS = 30_000;
 /** 동시에 부르는 문장 수 */
 const LANES = 4;
