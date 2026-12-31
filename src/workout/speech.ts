@@ -50,7 +50,7 @@ export const nameKey = (s: string) =>
 const PARTICLES = ['이랑', '하고', '에서', '으로', '은', '는', '을', '를', '이', '가', '도', '랑', '과', '와', '에', '로'];
 
 /** 말한 이름에 맞는 운동을 어울리는 순서로. 조사는 그대로 찾아 없을 때만 뗀다 */
-function findExercises(said: string, ctx: SpeechContext, session: Session): Exercise[] {
+export function findExercises(said: string, ctx: SpeechContext, session: Session): Exercise[] {
   const tail = PARTICLES.find((p) => said.endsWith(p) && said.length > p.length + 1);
   for (const text of tail ? [said, said.slice(0, -tail.length)] : [said]) {
     const key = nameKey(text);
@@ -64,7 +64,7 @@ function findExercises(said: string, ctx: SpeechContext, session: Session): Exer
   return [];
 }
 
-function rank(hits: Exercise[], key: string, ctx: SpeechContext, session: Session): Exercise[] {
+export function rank(hits: Exercise[], key: string, ctx: SpeechContext, session: Session): Exercise[] {
   const latest = (id: string, kind?: SessionKind) => ctx.entries.reduce((d, e) => (!e.deletedAt && e.date > d &&
     e.exercises.some((b) => b.exerciseId === id && (!kind || (sessionOf(e.sessions, b)?.kind ?? 'general') === kind)) ? e.date : d), '');
   const score = (e: Exercise): (string | number)[] => [
@@ -93,7 +93,7 @@ function protectNames(text: string, exercises: Exercise[]): { text: string; name
   return { text: out, names };
 }
 
-function parseTokens(text: string, exercises: Exercise[]): Token[] {
+export function parseTokens(text: string, exercises: Exercise[]): Token[] {
   // 붙여넣은 목록의 "1. " "2) "는 순서 번호다
   const { text: safe, names } = protectNames(text.normalize('NFC').replace(/^[ \t]*\d+[.)][ \t]+/gm, ''), exercises);
   const keys = new Set(exercises.filter((e) => !e.deletedAt).map((e) => nameKey(e.name)));
@@ -111,15 +111,19 @@ export function isSpeech(text: string, exercises: Exercise[]): boolean {
   return tokens.some((x) => x.t === 'num' || x.t === 'unknown') && (/\d/.test(text) || tokens.some((x) => x.t === 'word' || x.t === 'kind'));
 }
 
+/** 말한 칸이 있는 세션 */
+export const boxOf = (ctx: SpeechContext): Session => ctx.sessions.find((s) => s.id === ctx.sessionId) ?? ctx.sessions[0];
+
+/** 그 종류로 기록할 세션: 말한 칸의 세션, 같은 종류의 마지막 세션, 없으면 새 세션 */
+export function sessionFor(kind: SessionKind, ctx: SpeechContext): { session: Session; isNew: boolean } {
+  const box = boxOf(ctx);
+  const found = box.kind === kind ? box : ctx.sessions.filter((s) => s.kind === kind).pop();
+  return found ? { session: found, isNew: false } : { session: { id: `new:${kind}`, kind, ...defaultMode(kind) }, isNew: true };
+}
+
 function group(tokens: Token[], ctx: SpeechContext, unknown: string[]): RawGroup[] {
-  const box = ctx.sessions.find((s) => s.id === ctx.sessionId) ?? ctx.sessions[0];
+  const box = boxOf(ctx);
   const groups: RawGroup[] = [{ session: box, isNew: false, lead: [], items: [] }];
-  const target = (kind: SessionKind): Pick<RawGroup, 'session' | 'isNew'> => {
-    const made = groups.find((g) => g.isNew && g.session.kind === kind);
-    if (made) return { session: made.session, isNew: true };
-    const found = box.kind === kind ? box : ctx.sessions.filter((s) => s.kind === kind).pop();
-    return found ? { session: found, isNew: false } : { session: { id: `new:${kind}`, kind, ...defaultMode(kind) }, isNew: true };
-  };
   let words: string[] = [];
   const endName = () => {
     if (!words.length) return;
@@ -134,7 +138,7 @@ function group(tokens: Token[], ctx: SpeechContext, unknown: string[]): RawGroup
     if (x.t === 'unknown') unknown.push(x.text);
     if (x.t === 'num') (g.items.length ? g.items[g.items.length - 1].nums : g.lead).push(x);
     if (x.t === 'kind') {
-      const next = target(x.kind);
+      const next = sessionFor(x.kind, ctx);
       // "5라운드 서킷에 …"처럼 세션보다 먼저 말한 라운드 수는 그 세션 것
       const lead = g.items.length ? [] : g.lead.splice(0);
       const same = groups.find((y) => y.session.id === next.session.id);
@@ -167,12 +171,12 @@ function splitNames(words: string[], ctx: SpeechContext, session: Session): { sa
 
 // ── 숫자 읽기 ─────────────────────────────────────────────
 
-interface Count { v: number; sec: boolean; text: string }
+export interface Count { v: number; sec: boolean; text: string }
 /** 같은 무게로 한 세트들 */
-interface Bout { weight?: number; counts: Count[]; sets?: number }
+export interface Bout { weight?: number; counts: Count[]; sets?: number }
 /** 유산소 한 구간 */
-interface Leg { duration?: number; distance?: number; sets?: number; text: string }
-interface Spoken { bouts: Bout[]; legs: Leg[] }
+export interface Leg { duration?: number; distance?: number; sets?: number; text: string }
+export interface Spoken { bouts: Bout[]; legs: Leg[] }
 
 const MAX_REPS_ALONE = 30;
 const isTime = (n: Num | undefined) => n?.unit === 'hour' || n?.unit === 'min' || n?.unit === 'sec';
@@ -283,21 +287,23 @@ function readNums(ex: Exercise, nums: Num[], shared: boolean, unknown: string[])
 }
 
 /** 말한 세트 수. 말하지 않았으면 0 */
-function saidSets(ex: Exercise, nums: Num[]): number {
-  const { bouts, legs } = readNums(ex, nums, false, []);
+function saidSets(ex: Exercise, { bouts, legs }: Spoken): number {
   const parts = ex.type === 'cardio' ? legs.map((l) => l.sets ?? 0) : bouts.map((b) => (b.counts.length > 1 ? b.counts.length : b.sets ?? 0));
   return parts.length > 1 ? parts.reduce((n, x) => n + Math.max(1, x), 0) : parts[0];
 }
 
 const weightField = (ex: Exercise) => (ex.type === 'weight' ? 'weightKg' : 'addedWeightKg');
 
-function buildItem(raw: RawItem, session: Session, ctx: SpeechContext, unknown: string[]): SpeechItem {
+/** 운동 하나와 그 운동에 말한 값. shared는 세션의 공통 횟수를 따르는지 */
+export interface SpokenItem { said: string; exercise?: Exercise; read(shared: boolean, unknown: string[]): Spoken }
+
+function buildItem(raw: SpokenItem, session: Session, ctx: SpeechContext, unknown: string[]): SpeechItem {
   const ex = raw.exercise;
   const item: SpeechItem = { said: raw.said, exercise: ex, sets: [], filled: [], notes: [] };
   if (!ex) return item;
   const rounds = session.mode === 'rounds' ? session.rounds ?? DEFAULT_ROUNDS : undefined;
   const cardio = ex.type === 'cardio';
-  const spoken = readNums(ex, raw.nums, follows(ex, {}, session), unknown);
+  const spoken = raw.read(follows(ex, {}, session), unknown);
   const existing = ctx.blocks.find((b) => b.exerciseId === ex.id && b.sessionId === session.id);
   if (existing) item.existing = existing;
 
@@ -377,11 +383,39 @@ function buildItem(raw: RawItem, session: Session, ctx: SpeechContext, unknown: 
 
 const clean = (sets: WorkoutSet[]) => sets.map((s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) as unknown as WorkoutSet);
 
+/** 읽은 값을 기록할 내용으로. 말하지 않은 값을 채우고 라운드에 맞춘다 */
+export function buildGroup(
+  g: { session: Session; isNew: boolean; rounds?: number; reps?: number[]; items: SpokenItem[] }, ctx: SpeechContext, unknown: string[],
+): SpeechGroup {
+  const { items, reps } = g;
+  let { session, rounds } = g;
+  const others = ctx.blocks.filter((b) => b.sessionId === session.id);
+  if (rounds === undefined && !reps && session.mode === 'rounds' && !session.reps && others.length === 0) {
+    // 빈 세션에 "스쿼트 10 8 6 4"나 "4세트"라고 하면 4라운드
+    const known = items.flatMap((i) => (i.exercise ? [{ ex: i.exercise, spoken: i.read(false, []) }] : []));
+    const longest = Math.max(0, ...known.map((i) => saidSets(i.ex, i.spoken)));
+    const legs = known.map((i) => (i.ex.type === 'cardio' ? i.spoken.legs.length : 0));
+    // 구간마다 다르게 뛰었으면 세트별로 적어야 다 남는다
+    if (legs.length > 0 && legs.every((n) => n > 0) && legs.some((n) => n > 1)) session = toSets(session);
+    else if (longest > 0) rounds = Math.min(MAX_ROUNDS, longest);
+  }
+  if (rounds !== undefined || reps) {
+    const n = rounds ?? reps!.length;
+    const shared = reps ?? session.reps;
+    session = { ...session, mode: 'rounds', rounds: n, ...(shared ? { reps: resizeReps(shared, n) } : {}) };
+  }
+  const built = merge(items.map((i) => buildItem(i, session, ctx, unknown)), session);
+  const told = new Set(built.map((i) => i.exercise?.id));
+  const cardio = (b: EntryExercise) => ctx.exercises.find((e) => e.id === b.exerciseId)?.type === 'cardio';
+  const loses = g.session.mode === 'sets' && session.mode === 'rounds' && others.some((b) => (told.has(b.exerciseId)
+    ? b.sets.some((s) => s.isWarmup) : b.sets.length !== session.rounds || losesInRounds(b.sets, session.rounds!, cardio(b))));
+  return { session, isNew: g.isNew, changed: rounds !== undefined || !!reps, loses, items: built };
+}
+
 /** 말한 글을 기록할 내용으로. 저장하지 않고, 화면에서 확인을 받는다 */
 export function interpret(text: string, ctx: SpeechContext): SpeechPlan {
   const unknown: string[] = [];
   const groups = group(parseTokens(text, ctx.exercises), ctx, unknown).map((g): SpeechGroup => {
-    let session = g.session;
     let rounds: number | undefined; let reps: number[] | undefined;
     const lead = g.lead.filter((n) => n.unit === 'rounds');
     // "21-15-9회 쓰러스터"처럼 끝에 단위나 조사가 붙어도 공통 횟수다
@@ -394,28 +428,11 @@ export function interpret(text: string, ctx: SpeechContext): SpeechPlan {
       if (n.unit !== 'rounds') continue;
       if (Number.isInteger(n.v) && n.v >= 1 && n.v <= MAX_ROUNDS) rounds = n.v; else unknown.push(n.text);
     }
-    const items = g.items.map((i) => ({ ...i, nums: i.nums.filter((n) => n.unit !== 'rounds') }));
-    const others = ctx.blocks.filter((b) => b.sessionId === session.id);
-    if (rounds === undefined && !reps && session.mode === 'rounds' && !session.reps && others.length === 0) {
-      // 빈 세션에 "스쿼트 10 8 6 4"나 "4세트"라고 하면 4라운드
-      const known = items.filter((i) => i.exercise);
-      const longest = Math.max(0, ...known.map((i) => saidSets(i.exercise!, i.nums)));
-      const legs = known.map((i) => (i.exercise!.type === 'cardio' ? readLegs(i.nums, []).length : 0));
-      // 구간마다 다르게 뛰었으면 세트별로 적어야 다 남는다
-      if (legs.length > 0 && legs.every((n) => n > 0) && legs.some((n) => n > 1)) session = toSets(session);
-      else if (longest > 0) rounds = Math.min(MAX_ROUNDS, longest);
-    }
-    if (rounds !== undefined || reps) {
-      const n = rounds ?? reps!.length;
-      const shared = reps ?? session.reps;
-      session = { ...session, mode: 'rounds', rounds: n, ...(shared ? { reps: resizeReps(shared, n) } : {}) };
-    }
-    const built = merge(items.map((i) => buildItem(i, session, ctx, unknown)), session);
-    const told = new Set(built.map((i) => i.exercise?.id));
-    const cardio = (b: EntryExercise) => ctx.exercises.find((e) => e.id === b.exerciseId)?.type === 'cardio';
-    const loses = g.session.mode === 'sets' && session.mode === 'rounds' && others.some((b) => (told.has(b.exerciseId)
-      ? b.sets.some((s) => s.isWarmup) : b.sets.length !== session.rounds || losesInRounds(b.sets, session.rounds!, cardio(b))));
-    return { session, isNew: g.isNew, changed: rounds !== undefined || !!reps, loses, items: built };
+    const items = g.items.map((i): SpokenItem => {
+      const nums = i.nums.filter((n) => n.unit !== 'rounds');
+      return { said: i.said, exercise: i.exercise, read: (shared, un) => readNums(i.exercise!, nums, shared, un) };
+    });
+    return buildGroup({ session: g.session, isNew: g.isNew, rounds, reps, items }, ctx, unknown);
   });
   return { groups, unknown: [...new Set(unknown)] };
 }
