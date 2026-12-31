@@ -7,6 +7,7 @@ import { SearchScreen } from './search/SearchScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { InstallGuide } from './InstallGuide';
 import { requestPersist } from '../platform/install';
+import { reloadApp, watchUpdate } from '../platform/update';
 import { useToday } from './useToday';
 import type { ISODate } from '../types';
 import './styles.css';
@@ -19,6 +20,11 @@ export default function App() {
   const [openDate, setOpenDate] = useState<ISODate | null>(null);
   const today = useToday();
   useEffect(() => { void requestPersist(); }, []);
+  const [updated, setUpdated] = useState(false);
+  useEffect(() => watchUpdate(() => setUpdated(true)), []);
+  // 적던 내용을 잃지 않게 달력만 보고 있을 때 새 버전으로 바꾼다
+  const idle = tab === 'calendar' && openDate === null;
+  useEffect(() => { if (updated && idle) reloadApp(); }, [updated, idle]);
   return (
     <div className="app">
       <main>
