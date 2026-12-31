@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
 import type { BaseRecord, Entry, Exercise, ISODate, Routine, Settings } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
+import type { AiLink } from '../ai/client';
 
 export type EntryDraft = Pick<Entry, 'date' | 'routineId' | 'isDeload' | 'memo' | 'exercises' | 'sessions'>;
 type Input<T extends BaseRecord> = Omit<T, keyof BaseRecord> & Partial<BaseRecord>;
@@ -31,6 +32,11 @@ function stamp<T extends BaseRecord>(input: Input<T>, existing?: T): T {
 export const DEFAULT_RANGE = { reps: { min: 8, max: 10 }, seconds: { min: 30, max: 60 } } as const;
 
 export const isEmptyDraft = (d: EntryDraft) => d.routineId === null && d.memo.trim() === '' && d.exercises.length === 0 && !d.sessions?.length;
+
+/** meta에는 이 기기에서만 쓰는 값을 둔다. 백업에 들어가지 않는다 */
+const readMeta = async <T>(key: string, empty: T): Promise<T> => ((await db.meta.get(key))?.value as T | undefined) ?? empty;
+/** 미리 채운 세트(운동 키 → 세트 JSON). 그대로면 직접 적은 값이 아니다 */
+export type Prefilled = Record<string, string>;
 
 export const repo = {
   async listExercises(opts?: { includeDeleted?: boolean }): Promise<Exercise[]> {
@@ -99,8 +105,9 @@ export const repo = {
     return (await db.entries.toArray()).filter(notDeleted);
   },
   /** 비어 있으면 soft delete. 같은 날짜 레코드(삭제된 것 포함)가 있으면 그 레코드를 갱신·복구한다. */
-  async saveEntry(d: EntryDraft): Promise<Entry> {
-    return db.transaction('rw', db.entries, async () => {
+  async saveEntry(d: EntryDraft, prefilled?: Prefilled): Promise<Entry> {
+    return db.transaction('rw', db.entries, db.meta, async () => {
+      if (prefilled) await db.meta.put({ key: 'prefilled', value: { date: d.date, sets: prefilled } });
       const existing = await db.entries.where('date').equals(d.date).first();
       if (isEmptyDraft(d)) {
         if (existing && !existing.deletedAt) {
@@ -113,6 +120,27 @@ export const repo = {
       const rec = stamp<Entry>(d, existing);
       await db.entries.put(rec);
       return rec;
+    });
+  },
+
+  /** 가장 최근에 저장한 날짜만 남아 있다. 없으면 모두 직접 적은 값으로 본다 */
+  async getPrefilled(date: ISODate): Promise<Prefilled> {
+    const p = await readMeta<{ date: ISODate; sets: Prefilled } | null>('prefilled', null);
+    return p?.date === date ? p.sets : {};
+  },
+
+  getAiLink: () => readMeta<AiLink | null>('aiLink', null),
+  async saveAiLink(link: AiLink): Promise<void> { await db.meta.put({ key: 'aiLink', value: link }); },
+  async clearAiLink(): Promise<void> { await db.meta.delete('aiLink'); },
+
+  /** 말한 이름 → 고른 운동 id. "사레레"처럼 등록된 이름과 다르게 부르는 말 */
+  getAliases: () => readMeta<Record<string, string>>('aliases', {}),
+  async saveAliases(more: Record<string, string>): Promise<void> {
+    await db.transaction('rw', db.meta, async () => { await db.meta.put({ key: 'aliases', value: { ...(await repo.getAliases()), ...more } }); });
+  },
+  async forgetAliases(names: string[]): Promise<void> {
+    await db.transaction('rw', db.meta, async () => {
+      await db.meta.put({ key: 'aliases', value: Object.fromEntries(Object.entries(await repo.getAliases()).filter(([k]) => !names.includes(k))) });
     });
   },
 
@@ -132,4 +160,6 @@ export const live = {
   routines: (opts?: { includeDeleted?: boolean }) => useLiveQuery(() => repo.listRoutines(opts), [opts?.includeDeleted]),
   entries: () => useLiveQuery(() => repo.listEntries(), []),
   settings: () => useLiveQuery(() => repo.getSettings(), []),
+  aiLink: () => useLiveQuery(() => repo.getAiLink(), []),
+  aliases: () => useLiveQuery(() => repo.getAliases(), []),
 };
