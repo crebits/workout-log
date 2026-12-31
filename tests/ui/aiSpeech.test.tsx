@@ -57,6 +57,14 @@ test('누를 때만 AI를 부르고, 확실하면 바로 기록한다', async ()
   expect(await input()).toHaveValue('');
   expect(JSON.stringify(asked)).not.toMatch(/100|2026|memo/);
 });
+test('AI가 "했어" 같은 말끝을 못 알아들었다고 해도 묻지 않고, 뜻이 있을 수 있는 말은 묻는다', async () => {
+  server([BENCH], { unknown: ['했어', '오늘 했습니다.'] });
+  open(); await say(`오늘 ${SAY} 했어`); await done();
+  fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
+  server([BENCH], { unknown: ['올려서'] });
+  await say(`${SAY} 올려서`);
+  expect(within(await asks()).getByText(/못 알아들은 말: 올려서/)).toBeInTheDocument();
+});
 test('이름만 적으면 지금처럼 목록이 나온다', async () => {
   open();
   fireEvent.change(await input(), { target: { value: '벤치' } });

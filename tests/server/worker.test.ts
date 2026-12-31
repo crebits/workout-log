@@ -89,3 +89,37 @@ test('모델 목록은 설정 순서대로 읽는다', () => {
   expect(() => modelsFrom('gemini:x')).toThrow();
   expect(() => modelsFrom('')).toThrow();
 });
+
+describe('모델이 하나일 때', () => {
+  const only = { PARSE_MODELS: `workers-ai:${A}` };
+  test('실패하면 한 번만 다시 부른다', async () => {
+    const good = server([new Error('x'), { response: answer }], only);
+    expect((await handle(req(), good.env)).status).toBe(200);
+    const bad = server([new Error('x'), new Error('y'), { response: answer }], only);
+    expect((await handle(req(), bad.env)).status).toBe(502);
+    expect(bad.called).toEqual([A, A]);
+  });
+  test('4초 안에 답이 없으면 하나 더 불러 먼저 온 답을 쓴다', async () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const env = server(undefined, { ...only, AI: { run: () => (++n === 1 ? new Promise(() => {}) : Promise.resolve({ response: answer })) } }).env;
+      const r = handle(req(), env);
+      await vi.waitFor(() => expect(n).toBe(1));
+      await vi.advanceTimersByTimeAsync(3900); expect(n).toBe(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect((await r).status).toBe(200);
+    } finally { vi.useRealTimers(); }
+  });
+  test('더 부른 것이 한도에 걸려도 먼저 부른 답을 기다린다', async () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const env = server(undefined, { ...only, AI: { run: () => (++n === 1 ? new Promise((ok) => { setTimeout(() => ok({ response: answer }), 6000); }) : Promise.reject(new Error('3036: daily free allocation'))) } }).env;
+      const r = handle(req(), env);
+      await vi.waitFor(() => expect(n).toBe(1));
+      await vi.advanceTimersByTimeAsync(6100);
+      expect((await r).status).toBe(200);
+    } finally { vi.useRealTimers(); }
+  });
+});
