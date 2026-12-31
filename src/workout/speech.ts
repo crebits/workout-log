@@ -47,7 +47,7 @@ const FOLD: Record<string, string> = { ᅢ: 'ᅦ', ᅤ: 'ᅨ', ᅫ: 'ᅰ', ᅬ: 
 /** 비교용 이름: 띄어쓰기·기호를 빼고, 소리가 비슷한 글자(래/레, 쓰/스)를 하나로 본다 */
 export const nameKey = (s: string) =>
   s.normalize('NFD').replace(/[ᅢᅤᅫᅬᄁᄄᄈᄊᄍ]/g, (c) => FOLD[c]).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-const PARTICLES = ['이랑', '하고', '에서', '으로', '은', '는', '을', '를', '이', '가', '도', '랑', '과', '와', '에', '로'];
+export const PARTICLES = ['이랑', '하고', '에서', '으로', '은', '는', '을', '를', '이', '가', '도', '랑', '과', '와', '에', '로'];
 
 /** 말한 이름에 맞는 운동을 어울리는 순서로. 조사는 그대로 찾아 없을 때만 뗀다 */
 export function findExercises(said: string, ctx: SpeechContext, session: Session): Exercise[] {
