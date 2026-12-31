@@ -3,7 +3,8 @@ export interface AiRunner { run(model: string, input: Record<string, unknown>): 
 
 /** JSON을 받는 방법. 모델마다 되는 방법이 다르다. prompt는 지시문으로만 요구한다 */
 export type JsonMode = 'schema' | 'openai-schema' | 'prompt';
-export interface ModelSpec { id: string; json: JsonMode; maxTokens: number }
+/** thinking: false면 답하기 전에 길게 생각하지 않게 한다. 이 옵션이 있는 모델에만 적는다 */
+export interface ModelSpec { id: string; json: JsonMode; maxTokens: number; thinking?: false }
 export interface Prompt { system: string; user: string }
 
 /** limit: 하루 무료 사용량을 다 씀, gone: 없어진 모델, paid: 유료 전용, format: JSON이 아닌 답 */
@@ -63,6 +64,7 @@ export async function complete(ai: AiRunner, spec: ModelSpec, prompt: Prompt, sc
       ai.run(spec.id, {
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt.user }],
         temperature: 0, max_tokens: spec.maxTokens, ...responseFormat(spec.json, schema),
+        ...(spec.thinking === false ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new AiError('timeout', `${timeoutMs}ms 안에 답이 없음`)), timeoutMs); }),
     ]);

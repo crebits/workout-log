@@ -37,6 +37,14 @@ test.each<[ModelSpec['json'], unknown]>([
   expect(system.content.includes(JSON.stringify(schema))).toBe(json === 'prompt');
 });
 
+test('생각을 끄라고 한 모델에만 옵션을 보낸다', async () => {
+  const { ai, calls } = runner({ response: '{}' });
+  await complete(ai, spec, prompt, schema, 1000);
+  await complete(ai, { ...spec, thinking: false }, prompt, schema, 1000);
+  expect(calls[0].input).not.toHaveProperty('chat_template_kwargs');
+  expect(calls[1].input.chat_template_kwargs).toEqual({ enable_thinking: false });
+});
+
 test.each<[string, string]>([
   ['3036: You have used up your daily free allocation of 10,000 neurons', 'limit'],
   ['3040: Capacity temporarily exceeded, please try again.', 'busy'],

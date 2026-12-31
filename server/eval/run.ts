@@ -13,11 +13,13 @@ import { fingerprint, idOf, judge, resume } from './judge';
 
 /** json은 --probe로 모델마다 되는 방법을 찾아 정한다 */
 const MODELS: Record<string, ModelSpec> = {
-  glm: { id: '@cf/zai-org/glm-4.7-flash', json: 'schema', maxTokens: 4000 },
-  gemma: { id: '@cf/google/gemma-4-26b-a4b-it', json: 'schema', maxTokens: 4000 },
+  glm: { id: '@cf/zai-org/glm-4.7-flash', json: 'schema', maxTokens: 4000, thinking: false },
+  gemma: { id: '@cf/google/gemma-4-26b-a4b-it', json: 'schema', maxTokens: 4000, thinking: false },
   llama: { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', json: 'schema', maxTokens: 2000 },
 };
 const TIMEOUT_MS = 30_000;
+/** 동시에 부르는 문장 수 */
+const LANES = 4;
 const RESULTS = new URL('./results/', import.meta.url);
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -76,24 +78,28 @@ async function runModel(ai: AiRunner, name: string, spec: ModelSpec, runs: numbe
   const todo = Array.from({ length: runs }, (_, i) => CASES.map((c) => ({ c, run: i + 1 }))).flat()
     .filter(({ c, run }) => !records.some((r) => r.run === run && r.id === idOf(c)));
   if (records.length) console.log(`이미 한 ${records.length}개는 건너뜁니다.`);
-  for (const [i, { c, run }] of todo.entries()) {
+  let next = 0; let done = 0; let stop = '';
+  const lane = async () => { while (!stop && next < todo.length) await one(todo[next++]); };
+  const one = async ({ c, run }: (typeof todo)[number]) => {
     const base = { model: name, prompt: fingerprint(spec, c), run, id: idOf(c), text: c.text, from: c.from };
     let r: RunRecord;
     const start = Date.now();
     try {
-      const done = await ask(ai, spec, c);
-      r = { ...base, ms: done.ms, answer: done.json, ...(done.usage ? { tokens: done.usage } : {}), ...judge(c, done.json) };
+      const got = await ask(ai, spec, c);
+      r = { ...base, ms: got.ms, answer: got.json, ...(got.usage ? { tokens: got.usage } : {}), ...judge(c, got.json) };
     } catch (e) {
       if (!(e instanceof AiError)) throw e;
       // 모델 탓이 아닌 실패는 오답으로 남기지 않는다. 같은 명령으로 이어서 한다
-      if (e.kind === 'limit') { console.log('\n오늘 무료 사용량을 다 썼어요. 오전 9시 이후 같은 명령으로 이어서 하세요.'); break; }
-      if (e.kind === 'paid' || e.kind === 'gone' || e.kind === 'busy' || e.kind === 'other') { console.log(`\n멈춤(${e.kind}): ${e.message}`); break; }
+      if (e.kind === 'limit') { stop = '오늘 무료 사용량을 다 썼어요. 오전 9시 이후 같은 명령으로 이어서 하세요.'; return; }
+      if (e.kind === 'paid' || e.kind === 'gone' || e.kind === 'busy' || e.kind === 'other') { stop = `멈춤(${e.kind}): ${e.message}`; return; }
       r = { ...base, ms: Date.now() - start, verdict: 'wrong', reasons: [e.kind], error: e.message };
     }
     appendFileSync(file, `${JSON.stringify(r)}\n`);
     records.push(r);
-    process.stdout.write(`\r${i + 1}/${todo.length}`);
-  }
+    process.stdout.write(`\r${++done}/${todo.length}`);
+  };
+  await Promise.all(Array.from({ length: LANES }, lane));
+  if (stop) console.log(`\n${stop}`);
   report(spec.id, records);
   const want = CASES.length * runs;
   console.log(records.length < want ? `\n아직 ${want - records.length}개가 남았습니다.` : `\n기준(규칙 해석과의 비교 제외): ${summarize(records).pass ? '통과' : '미달'}`);
