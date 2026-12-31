@@ -13,6 +13,8 @@ export interface AiPlan {
   plan: SpeechPlan;
   /** 이름이 여러 운동에 맞고 오늘 일지로도 하나로 좁혀지지 않은 말 */
   ambiguous: string[];
+  /** 답의 운동마다 고른 운동과 세션. 순서는 답과 같다 */
+  picks: { exercise?: Exercise; sessionId: string }[];
 }
 
 const PARTICLE_KEYS = new Set(PARTICLES.map(nameKey));
@@ -32,7 +34,9 @@ function pickExercise(i: ParsedItem, refs: Refs, ctx: SpeechContext, session: Se
   const picked = i.exercise === null ? undefined : byNumber(i.exercise);
   const named = findExercises(i.said, ctx, session);
   const key = nameKey(i.said);
-  const pool = [...new Set([...(picked ? [picked] : []), ...i.candidates.map(byNumber), ...(picked && named.includes(picked) ? named : [])])]
+  // 목록에 없다고 답했으면 이름이 맞는 후보만 쓴다
+  const candidates = i.candidates.map(byNumber).filter((e) => picked || named.includes(e));
+  const pool = [...new Set([...(picked ? [picked] : []), ...candidates, ...(picked && named.includes(picked) ? named : [])])]
     .filter((e) => !isLonger(key, nameKey(e.name)));
   if (!pool.length) return { unsure: false };
   const exercise = rank(pool, key, ctx, session)[0];
@@ -45,6 +49,7 @@ function pickExercise(i: ParsedItem, refs: Refs, ctx: SpeechContext, session: Se
 /** AI가 읽은 값을 지금 해석기의 모양으로. 그 운동에 적을 수 없는 값은 unknown에 남긴다 */
 function toSpoken(i: ParsedItem, ex: Exercise, last: WorkoutSet[], unknown: string[]): { spoken: Spoken; note?: string } {
   if (ex.type === 'cardio') {
+    if (i.weightDeltaKg !== null) unknown.push(`지난번보다 ${i.weightDeltaKg}kg`);
     const legs = i.bouts.flatMap((b): Leg[] => {
       if (b.weightKg) unknown.push(`${b.weightKg}kg`);
       if (b.unit === 'reps') unknown.push(...b.counts.map((n) => `${n}회`));
@@ -82,6 +87,7 @@ function toSpoken(i: ParsedItem, ex: Exercise, last: WorkoutSet[], unknown: stri
 export function toPlan(res: ParseResponse, refs: Refs, ctx: AiContext): AiPlan {
   const unknown = [...res.unknown];
   const ambiguous: string[] = [];
+  const picks: AiPlan['picks'] = [];
   const at = (ref: SessionRef) => (ref === null ? { session: boxOf(ctx), isNew: false }
     : typeof ref === 'number' ? { session: refs.sessions[ref - 1], isNew: false } : sessionFor(ref, ctx));
 
@@ -99,6 +105,7 @@ export function toPlan(res: ParseResponse, refs: Refs, ctx: AiContext): AiPlan {
   for (const i of res.items) {
     const d = draftOf(i.session ?? only);
     const { exercise, unsure } = pickExercise(i, refs, ctx, d.session);
+    picks.push({ ...(exercise ? { exercise } : {}), sessionId: d.session.id });
     if (unsure) ambiguous.push(i.said);
     if (!exercise) { d.items.push({ said: i.said, read: () => ({ bouts: [{ counts: [] }], legs: [] }) }); continue; }
     const last = lastWorking(exercise, ctx.entries, ctx.date, { routineId: ctx.routineId, session: d.session })?.sets ?? [];
@@ -116,5 +123,5 @@ export function toPlan(res: ParseResponse, refs: Refs, ctx: AiContext): AiPlan {
     const g = buildGroup(d, ctx, unknown);
     return { ...g, items: g.items.map((x) => (x.exercise && notes.has(x.exercise.id) ? { ...x, notes: [...x.notes, notes.get(x.exercise.id)!] } : x)) };
   });
-  return { plan: { groups, unknown: [...new Set(unknown)] }, ambiguous: [...new Set(ambiguous)] };
+  return { plan: { groups, unknown: [...new Set(unknown)] }, ambiguous: [...new Set(ambiguous)], picks };
 }

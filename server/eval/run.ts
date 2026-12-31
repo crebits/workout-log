@@ -1,17 +1,15 @@
-import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { getPlatformProxy } from 'wrangler';
-import { confirmReasons } from '../../src/ai/confirm';
-import { checkParse, PARSE_SCHEMA } from '../../src/ai/contract';
+import { PARSE_SCHEMA } from '../../src/ai/contract';
 import { buildRequest } from '../../src/ai/request';
-import { toPlan } from '../../src/ai/toPlan';
 import { interpret } from '../../src/workout/speech';
 import { AiError, complete, type AiRunner, type Completion, type JsonMode, type ModelSpec } from '../src/model';
 import { parsePrompt } from '../src/parsePrompt';
 import { CASES } from './cases';
 import { evalContext } from './fixtures';
-import { expectedText, gradeAi, gradeRules, planText, summarize, type EvalCase, type RunRecord } from './grade';
+import { expectedText, gradeRules, planText, summarize, type EvalCase, type RunRecord } from './grade';
+import { fingerprint, idOf, judge, resume } from './judge';
 
 /** json은 --probe로 모델마다 되는 방법을 찾아 정한다 */
 const MODELS: Record<string, ModelSpec> = {
@@ -22,29 +20,18 @@ const MODELS: Record<string, ModelSpec> = {
 const TIMEOUT_MS = 30_000;
 const RESULTS = new URL('./results/', import.meta.url);
 
-const idOf = (c: EvalCase) => `${c.text}|${c.touched?.join() ?? ''}`;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const percent = (n: number, of: number) => `${n}/${of} (${of ? Math.round((n / of) * 1000) / 10 : 0}%)`;
 
 /** 잠깐 붐비는 것이면 두 번까지 다시 부른다 */
 async function ask(ai: AiRunner, spec: ModelSpec, c: EvalCase): Promise<Completion> {
-  const { request } = buildRequest(c.text, evalContext(c.touched));
+  const { request } = buildRequest(c.text, evalContext(c));
   for (let tries = 0; ; tries++) {
     try { return await complete(ai, spec, parsePrompt(request), PARSE_SCHEMA, TIMEOUT_MS); } catch (e) {
       if (!(e instanceof AiError && e.kind === 'busy') || tries >= 2) throw e;
       await wait(5000);
     }
   }
-}
-
-function grade(c: EvalCase, done: Completion): Pick<RunRecord, 'verdict' | 'reasons' | 'got' | 'error'> {
-  const ctx = evalContext(c.touched);
-  const { request, refs } = buildRequest(c.text, ctx);
-  const res = checkParse(done.json, request);
-  if (!res) return { verdict: 'wrong', reasons: ['format'], error: '형식이 어긋난 답' };
-  const ai = toPlan(res, refs, ctx);
-  const reasons = confirmReasons(c.text, res, ai, ctx);
-  return { verdict: gradeAi(c, ai.plan, reasons), reasons: reasons.map((r) => r.code), got: planText(ai.plan) };
 }
 
 function report(name: string, records: RunRecord[]): void {
@@ -64,7 +51,7 @@ function report(name: string, records: RunRecord[]): void {
 
 function runRules(): void {
   const records = CASES.map((c): RunRecord => {
-    const plan = interpret(c.text, evalContext(c.touched));
+    const plan = interpret(c.text, evalContext(c));
     return { model: 'rules', prompt: '', run: 1, id: idOf(c), text: c.text, from: c.from, verdict: gradeRules(c, plan), reasons: ['늘 확인'], ms: 0, got: `${planText(plan)}${plan.unknown.length ? ` (못 알아들은 말: ${plan.unknown.join(', ')})` : ''}` };
   });
   report('규칙 해석', records);
@@ -75,7 +62,7 @@ async function probe(ai: AiRunner, spec: ModelSpec): Promise<void> {
   for (const json of ['schema', 'openai-schema', 'prompt'] satisfies JsonMode[]) {
     try {
       const done = await ask(ai, { ...spec, json }, CASES[0]);
-      const g = grade(CASES[0], done);
+      const g = judge(CASES[0], done.json);
       console.log(`${json}: ${g.error ?? `${g.verdict}, ${g.got}`} (${done.ms}ms, ${JSON.stringify(done.usage ?? {})})`);
     } catch (e) { console.log(`${json}: ${e instanceof AiError ? `${e.kind} ${e.message}` : e}`); }
   }
@@ -84,21 +71,18 @@ async function probe(ai: AiRunner, spec: ModelSpec): Promise<void> {
 async function runModel(ai: AiRunner, name: string, spec: ModelSpec, runs: number): Promise<void> {
   mkdirSync(RESULTS, { recursive: true });
   const file = new URL(`${name}.jsonl`, RESULTS);
-  const { system } = parsePrompt(buildRequest('', evalContext()).request);
-  const prompt = createHash('sha256').update(JSON.stringify([spec, system, PARSE_SCHEMA])).digest('hex').slice(0, 12);
-  const ids = new Set(CASES.map(idOf));
-  const records = (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as RunRecord) : [])
-    .filter((r) => r.prompt === prompt && r.run <= runs && ids.has(r.id));
+  const old = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as RunRecord) : [];
+  const records = resume(old, spec, CASES, runs);
   const todo = Array.from({ length: runs }, (_, i) => CASES.map((c) => ({ c, run: i + 1 }))).flat()
     .filter(({ c, run }) => !records.some((r) => r.run === run && r.id === idOf(c)));
   if (records.length) console.log(`이미 한 ${records.length}개는 건너뜁니다.`);
   for (const [i, { c, run }] of todo.entries()) {
-    const base = { model: name, prompt, run, id: idOf(c), text: c.text, from: c.from };
+    const base = { model: name, prompt: fingerprint(spec, c), run, id: idOf(c), text: c.text, from: c.from };
     let r: RunRecord;
     const start = Date.now();
     try {
       const done = await ask(ai, spec, c);
-      r = { ...base, ms: done.ms, answer: done.json, ...(done.usage ? { tokens: done.usage } : {}), ...grade(c, done) };
+      r = { ...base, ms: done.ms, answer: done.json, ...(done.usage ? { tokens: done.usage } : {}), ...judge(c, done.json) };
     } catch (e) {
       if (!(e instanceof AiError)) throw e;
       // 모델 탓이 아닌 실패는 오답으로 남기지 않는다. 같은 명령으로 이어서 한다

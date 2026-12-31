@@ -183,7 +183,7 @@ const isTime = (n: Num | undefined) => n?.unit === 'hour' || n?.unit === 'min' |
 const isWeightUnit = (n: Num) => n.unit === 'kg' || n.unit === 'kilo' || n.unit === 'at';
 
 /** "1세트 60에 10회 2세트 70에 8회"의 1·2세트는 세트 수가 아니라 차례다 */
-function ordinals(nums: Num[]): boolean {
+export function ordinals(nums: Num[]): boolean {
   const at = nums.flatMap((n, i) => (n.unit === 'sets' ? [i] : []));
   return at.length > 1 && at[0] === 0 && at.every((i, k) => nums[i].v === k + 1 && nums[i + 1] !== undefined && nums[i + 1].unit !== 'sets');
 }

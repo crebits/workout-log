@@ -42,7 +42,7 @@ const SPEC: [string, EvalCase['expect']][] = [
 ];
 
 /** 자유로운 말투와 잘못 받아 적힌 글 */
-const FREE: [string, EvalCase['expect'], string[]?][] = [
+const FREE: [string, EvalCase['expect'], string[]?, string[]?][] = [
   ['벤치 60으로 여덟 개씩 세 번 했는데 마지막은 여섯 개', [it(BENCH, kg(60, 8, 8, 6))]],
   ['오늘 스쿼트 100킬로로 다섯 개 다섯 세트 했어', [it(SQUAT, kg(100, ...times(5, 5)))]],
   ['벤치 지난번보다 5키로 올려서 8개씩 3세트', [it(BENCH, kg(65, 8, 8, 8))]],
@@ -74,11 +74,13 @@ const FREE: [string, EvalCase['expect'], string[]?][] = [
   ['오늘 운동 너무 힘들었다', 'confirm'],
   ['벤치 60에 8회 3세트', 'confirm', [BENCH]],
   ['벤치 -20kg 8회', 'confirm'],
+  // 오늘 일지에 없으면 벤치프레스인지 인클라인인지 알 수 없다
+  ['벤치 62.5에 8회 3세트', 'confirm', undefined, []],
 ];
 
 /** 사용자가 실제로 말했다가 실패한 문장. 정답은 사용자에게 확인받는다 */
-const USER: [string, EvalCase['expect'], string[]?][] = [];
+const USER: [string, EvalCase['expect'], string[]?, string[]?][] = [];
 
-const cases = (from: EvalCase['from'], list: [string, EvalCase['expect'], string[]?][]): EvalCase[] =>
-  list.map(([text, expect, touched]) => ({ text, from, expect, ...(touched ? { touched } : {}) }));
+const cases = (from: EvalCase['from'], list: [string, EvalCase['expect'], string[]?, string[]?][]): EvalCase[] =>
+  list.map(([text, expect, touched, today]) => ({ text, from, expect, ...(touched ? { touched } : {}), ...(today ? { today } : {}) }));
 export const CASES: EvalCase[] = [...cases('user', USER), ...cases('spec', SPEC), ...cases('free', FREE)];

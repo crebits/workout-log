@@ -49,6 +49,7 @@ describe('세트', () => {
     expect(plan([{ ex: bench, bouts: [bout({ weightKg: 60, counts: [8], distanceKm: 5 })] }]).plan.unknown).toEqual(['5km']);
     expect(plan([{ ex: run, bouts: [bout({ counts: [8] })] }]).plan.unknown).toEqual(['8회']);
     expect(plan([{ ex: run, bouts: [bout({ counts: [600], unit: 'seconds', weightKg: 10 })] }]).plan.unknown).toEqual(['10kg']);
+    expect(plan([{ ex: run, weightDeltaKg: 1, bouts: [bout({ counts: [600], unit: 'seconds' })] }]).plan.unknown).toEqual(['지난번보다 1kg']);
   });
 });
 
@@ -85,10 +86,11 @@ describe('운동 고르기', () => {
     expect(first(r).exercise).toBe(bench);
     expect(r.ambiguous).toEqual(['벤치']);
   });
-  test('AI가 후보만 주어도 고른다', () => {
-    const r = plan([{ said: '가슴 운동', or: [incline, bench], bouts: b }]);
+  test('AI가 후보만 주면 이름이 맞는 운동에서만 고른다', () => {
+    const r = plan([{ said: '벤치', or: [incline, bench], bouts: b }]);
     expect(first(r).exercise).toBe(bench);
-    expect(r.ambiguous).toEqual(['가슴 운동']);
+    expect(r.ambiguous).toEqual(['벤치']);
+    expect(first(plan([{ said: '레그컬', or: [dead], bouts: b }])).exercise).toBeUndefined();
   });
   test('오늘 있는 운동이 하나면 그것', () => {
     const r = plan([{ said: '벤치', ex: bench, bouts: b }], { blocks: [today(incline, w(50, 8))] });

@@ -4,14 +4,14 @@ import type { SpeechPlan } from '../../src/workout/speech';
 
 /** session이 없으면 기본 세션 */
 export interface ExpectedItem { name: string; session?: SessionKind; rounds?: number; sets: WorkoutSet[] }
-/** confirm: 바로 기록하면 안 되는 문장. touched: 오늘 이미 적은 운동 이름 */
-export interface EvalCase { text: string; from: 'spec' | 'free' | 'user'; touched?: string[]; expect: ExpectedItem[] | 'confirm' }
+/** confirm: 바로 기록하면 안 되는 문장. touched: 오늘 이미 적은 운동 이름. today: 오늘 일지의 운동 이름(없으면 벤치프레스) */
+export interface EvalCase { text: string; from: 'spec' | 'free' | 'user'; touched?: string[]; today?: string[]; expect: ExpectedItem[] | 'confirm' }
 /** silent: 틀렸는데 확인도 받지 않음(모르게 틀림) */
 export type Verdict = 'correct' | 'wrong' | 'silent';
 
 export interface RunRecord {
   model: string;
-  /** 지시문과 JSON 받는 방법의 지문. 바뀌면 처음부터 다시 돌린다 */
+  /** 모델에 보낸 내용의 지문. 바뀌면 다시 부른다 */
   prompt: string;
   run: number; id: string; text: string; from: EvalCase['from'];
   verdict: Verdict; reasons: string[]; ms: number; tokens?: { input: number; output: number }; error?: string; answer?: unknown; got?: string;

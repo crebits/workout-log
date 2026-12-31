@@ -30,8 +30,13 @@ const entries = [
   entry('2026-12-20', { exercises: [block(incline.id, three(w(50, 8)))] }),
 ];
 
-/** 시험하는 날: 기본 세션 하나, 오늘 일지는 비어 있다. touched는 오늘 이미 적은 운동 이름 */
-export const evalContext = (touched: string[] = []): AiContext => ({
-  exercises: EXERCISES, entries, date: '2026-12-31', sessions: [BASE], blocks: [], sessionId: BASE_ID,
-  touched: new Set(touched.map((n) => blockKey({ sessionId: BASE_ID, exerciseId: EXERCISES.find((e) => e.name === n)!.id }))),
+const find = (name: string) => EXERCISES.find((e) => e.name === name)!;
+
+/**
+ * 시험하는 날: 기본 세션 하나, 루틴이 채운 벤치프레스가 있다. 없으면 "벤치"가 늘 두 운동에 맞아 다른 검사를 시험하지 못한다.
+ * today는 오늘 일지의 운동 이름, touched는 그중 오늘 이미 적은 운동 이름
+ */
+export const evalContext = ({ today = ['벤치프레스'], touched = [] }: { today?: string[]; touched?: string[] } = {}): AiContext => ({
+  exercises: EXERCISES, entries, date: '2026-12-31', sessions: [BASE], blocks: today.map((n, i) => ({ ...block(find(n).id, LATEST.find(([e]) => e.name === n)![1], i), sessionId: BASE_ID })), sessionId: BASE_ID,
+  touched: new Set(touched.map((n) => blockKey({ sessionId: BASE_ID, exerciseId: find(n).id }))),
 });
