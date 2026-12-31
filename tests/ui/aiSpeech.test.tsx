@@ -266,3 +266,53 @@ test('기록한 뒤 루틴으로 등록하면 되돌리기가 사라진다', asy
   fireEvent.click(screen.getByRole('button', { name: '새 루틴으로 저장' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: '되돌리기' })).toBeNull());
 });
+
+describe('잘못 받아 적힌 이름', () => {
+  let back: Exercise;
+  const HEARD = '100스커트 100에 5회 3세트';
+  const BACK: Said = { said: '백스쿼트', name: '백스쿼트', bouts: [bout(100, [5], 3)] };
+  beforeEach(async () => {
+    back = await make('백스쿼트');
+    await repo.saveEntry({ date: '2026-12-14', routineId: null, isDeload: false, memo: '', exercises: [{ exerciseId: back.id, order: 0, sets: [w(100, 5)] }] });
+  });
+  test('처음에는 확인하고, 다음부터는 바로 기록한다', async () => {
+    const asked = server([BACK]);
+    const first = open(); await say(HEARD);
+    expect(within(await asks()).getByText('이름을 바로잡았어요: 100스커트 → 백스쿼트')).toBeInTheDocument();
+    expect(asked[0].text).toBe('백스쿼트 100에 5회 3세트');
+    fireEvent.click(screen.getByRole('button', { name: '모두 추가' })); await done();
+    await waitFor(async () => expect(await setsOf(back)).toHaveLength(3));
+    first.unmount();
+    await repo.saveEntry({ date: DAY, routineId: null, isDeload: false, memo: '', exercises: [] });
+    open(); await say(HEARD);
+    expect(within(await done()).getByText(/100스커트.*백스쿼트/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
+    expect(await input()).toHaveValue(HEARD);
+    await waitFor(async () => expect(await repo.getHeard()).toEqual({}));
+  });
+  test('아니라고 하면 원래 글로 다시 해석한다', async () => {
+    const asked = server([{ said: '100스커트', bouts: [bout(100, [5], 3)] }]);
+    open(); await say(HEARD); await asks();
+    fireEvent.click(screen.getByRole('button', { name: '아니에요' }));
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1].text).toBe(HEARD);
+    expect(within(await asks()).queryByText(/바로잡았어요/)).toBeNull();
+    expect(await repo.getHeard()).toEqual({});
+  });
+  test('AI를 연결하지 않아도 바로잡는다', async () => {
+    await repo.clearAiLink(); open();
+    fireEvent.change(await input(), { target: { value: HEARD } });
+    const g = within(await asks());
+    expect(g.getByText('이름을 바로잡았어요: 100스커트 → 백스쿼트')).toBeInTheDocument();
+    expect(g.getByText('100kg × 5,5,5')).toBeInTheDocument();
+    fireEvent.click(g.getByRole('button', { name: '아니에요' }));
+    await waitFor(() => expect(screen.queryByText(/바로잡았어요/)).toBeNull());
+    expect(await input()).toHaveValue(HEARD);
+  });  test('다른 운동을 고르면 바로잡은 이름을 기억하지 않는다', async () => {
+    server([BACK]); open(); await say(HEARD); await asks();
+    fireEvent.change(screen.getByLabelText('백스쿼트 운동 고르기'), { target: { value: bench.id } });
+    fireEvent.click(screen.getByRole('button', { name: '모두 추가' })); await done();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await repo.getHeard()).toEqual({});
+  });
+});

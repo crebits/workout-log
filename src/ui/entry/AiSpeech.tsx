@@ -5,6 +5,7 @@ import { MAX_TEXT, type ParseResponse } from '../../ai/contract';
 import { buildRequest, currentRefs, type Refs } from '../../ai/request';
 import { toPlan, type AiContext } from '../../ai/toPlan';
 import type { Entry, EntryExercise, Exercise, ISODate, Session } from '../../types';
+import type { NameFix } from '../../workout/hearing';
 import type { SpeechPlan } from '../../workout/speech';
 import { SpeechAdd } from './SpeechAdd';
 
@@ -15,7 +16,11 @@ const WHY: Record<'key' | 'limit' | 'offline', string> = {
 };
 
 interface Props {
-  text: string; link: AiLink; date: ISODate; entries: Entry[]; exercises: Map<string, Exercise>;
+  /** 이름을 바로잡은 글과 원래 글 */
+  text: string; raw: string; fixes: NameFix[]; onRefuse(heard: string): void;
+  /** 바로잡은 것이 아니라고 해서 다시 해석할 때. 버튼을 또 누르지 않게 한다 */
+  start: boolean;
+  link: AiLink; date: ISODate; entries: Entry[]; exercises: Map<string, Exercise>;
   sessions: Session[]; blocks: EntryExercise[]; session: Session;
   routineId?: string; touched(): ReadonlySet<string>; aliases: Record<string, string>;
   onApply(plan: SpeechPlan, append: ReadonlySet<string>): void;
@@ -29,7 +34,6 @@ export function AiSpeech(p: Props) {
   const now = useRef(p);
   now.current = p;
   const stop = useRef<AbortController | null>(null);
-  useEffect(() => () => stop.current?.abort(), []);
 
   const context = (): AiContext => {
     const c = now.current;
@@ -52,9 +56,16 @@ export function AiSpeech(p: Props) {
     const fresh = currentRefs(refs, ctx);
     if (!fresh) { setStep({ at: 'confirm', notice: '해석하는 동안 일지가 바뀌어 기본 해석을 썼어요.' }); return; }
     const ai = toPlan(res, fresh, ctx);
-    if (p.link.auto && confirmReasons(p.text, res, ai, ctx).length === 0) now.current.onApply(ai.plan, new Set());
+    const sure = p.fixes.every((f) => f.known);
+    if (sure && p.link.auto && confirmReasons(p.text, res, ai, ctx).length === 0) now.current.onApply(ai.plan, new Set());
     else setStep({ at: 'confirm', ai: { res, refs: fresh } });
   };
+
+  useEffect(() => {
+    if (p.start) void run();
+    return () => stop.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (step.at === 'confirm') return <SpeechAdd {...p} touched={p.touched()} ai={step.ai} notice={step.notice} />;
   const busy = step.at === 'busy';

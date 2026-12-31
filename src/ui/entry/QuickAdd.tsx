@@ -5,6 +5,7 @@ import { parseNum } from '../../lib/number';
 import type { Entry, EntryExercise, Exercise, ISODate, Session, WorkoutSet } from '../../types';
 import { measureOf, unitLabel } from '../../workout/measure';
 import { buildQuickSets, isValidSetCount, lastWorking, quickDefaults, type QuickValues } from '../../workout/quickAdd';
+import { fixNames, type NameFix } from '../../workout/hearing';
 import { applyReps, follows, toRounds } from '../../workout/sessions';
 import { boxOf, findExercises, isSpeech, nameKey, type SpeechPlan } from '../../workout/speech';
 import { ExercisePicker } from '../exercise/ExercisePicker';
@@ -49,6 +50,15 @@ export function QuickAdd(p: {
   const [said, setSaid] = useState('');
   const speech = useMemo(() => isSpeech(said, [...p.exercises.values()]), [said, p.exercises]);
 
+  const heard = live.heard();
+  /** 바로잡은 것 중 아니라고 한 말. 글을 고치면 새로 본다 */
+  const [refused, setRefused] = useState<{ text: string; words: string[] }>({ text: '', words: [] });
+  const no = refused.text === said ? refused.words : [];
+  const fixed = useMemo(
+    () => (speech ? fixNames(said, [...p.exercises.values()], heard ?? {}, refused.text === said ? refused.words : []) : { text: said, fixes: [] }),
+    [speech, said, p.exercises, heard, refused],
+  );
+
   const link = live.aiLink();
   const saved = live.aliases();
   /** 전에 고른 이름. 등록된 이름과 똑같은 말은 늘 그 운동이고, 지운 운동은 다시 고르게 한다 */
@@ -57,9 +67,12 @@ export function QuickAdd(p: {
     return Object.fromEntries(Object.entries(saved ?? {}).filter(([name, id]) => alive.some((e) => e.id === id) && !alive.some((e) => nameKey(e.name) === nameKey(name))));
   }, [saved, p.exercises]);
   /** 마지막으로 말해서 기록한 것. 그 뒤에 일지를 고치면 되돌릴 수 없어 숨긴다 */
-  const [spoken, setSpoken] = useState<{ id: number; text: string; plan: SpeechPlan; append: ReadonlySet<string>; sessions: Session[]; names: string[] } | null>(null);
+  const [spoken, setSpoken] = useState<{ id: number; text: string; plan: SpeechPlan; append: ReadonlySet<string>; sessions: Session[]; names: string[]; fixes: NameFix[] } | null>(null);
   const apply = (plan: SpeechPlan, append: ReadonlySet<string>) => {
     const id = p.onSpeech(plan, append);
+    // 바로잡은 이름 그대로 기록한 것만 기억한다
+    const right = fixed.fixes.filter((f) => plan.groups.some((g) => g.items.some((i) => i.exercise && nameKey(i.exercise.name).includes(nameKey(f.name)))));
+    if (right.length) void repo.saveHeard(Object.fromEntries(right.map((f) => [f.heard, f.name])));
     if (link) {
       // 등록된 이름과 다르게 부르는 말은 기억해 두고 다시 묻지 않는다
       const ctx = { exercises: [...p.exercises.values()], entries: p.entries, date: p.date, sessions: p.sessions, blocks: p.blocks, sessionId: p.session.id };
@@ -70,7 +83,7 @@ export function QuickAdd(p: {
       const stale = items.filter((i) => saved?.[i.said] && saved[i.said] !== i.exercise?.id && !more[i.said]).map((i) => i.said);
       if (stale.length) void repo.forgetAliases(stale);
       if (Object.keys(more).length) void repo.saveAliases(more);
-      setSpoken({ id, text: said, plan, append, sessions: p.sessions, names: items.map((i) => i.said) });
+      setSpoken({ id, text: said, plan, append, sessions: p.sessions, names: items.map((i) => i.said), fixes: fixed.fixes });
     }
     setSaid('');
   };
@@ -79,6 +92,7 @@ export function QuickAdd(p: {
     p.onUndo();
     // 이름을 잘못 기억해서 되돌렸을 수 있으니 이번에 쓴 이름은 다음에 다시 확인한다
     void repo.forgetAliases(spoken.names);
+    if (spoken.fixes.length) void repo.forgetHeard(spoken.fixes.map((f) => f.heard));
     // 고쳐서 다시 말할 수 있게 글을 돌려준다. 그 사이 새로 적은 글은 지우지 않는다
     setSaid((t) => t || spoken.text);
     setSpoken(null);
@@ -111,14 +125,16 @@ export function QuickAdd(p: {
   }, [ex, p.entries, p.date, target]);
 
   if (!ex) {
-    const common = { text: said, date: p.date, entries: p.entries, exercises: p.exercises, sessions: p.sessions, blocks: p.blocks, session: p.session, onApply: apply, onCancel: () => setSaid('') };
+    const common = {
+      text: fixed.text, raw: said, fixes: fixed.fixes, onRefuse: (word: string) => setRefused({ text: said, words: [...no, word] }),
+      date: p.date, entries: p.entries, exercises: p.exercises, sessions: p.sessions, blocks: p.blocks, session: p.session, onApply: apply, onCancel: () => setSaid('') };
     return (<>
-      <ExercisePicker onPick={setPicked} text={said} onText={setSaid} sentence={speech && link !== undefined && (link
+      <ExercisePicker onPick={setPicked} text={said} onText={setSaid} sentence={speech && link !== undefined && heard !== undefined && (link
         // 글을 고치면 새로 시작한다. 해석 중이던 답은 버린다
-        ? <AiSpeech key={said} {...common} link={link} aliases={aliases} routineId={p.routineId ?? undefined} touched={p.touched} />
+        ? <AiSpeech key={[said, ...no].join('\n')} {...common} start={no.length > 0} link={link} aliases={aliases} routineId={p.routineId ?? undefined} touched={p.touched} />
         : <SpeechAdd {...common} />
       )} />
-      {spoken && spoken.id === p.undoId && <SpeechResult plan={spoken.plan} append={spoken.append} sessions={spoken.sessions} onUndo={undo} />}
+      {spoken && spoken.id === p.undoId && <SpeechResult plan={spoken.plan} append={spoken.append} sessions={spoken.sessions} fixes={spoken.fixes} onUndo={undo} />}
     </>);
   }
 
