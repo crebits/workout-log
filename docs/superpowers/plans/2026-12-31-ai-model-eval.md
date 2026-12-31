@@ -304,7 +304,7 @@ export interface RunRecord { model: string; run: number; text: string; verdict: 
 export function summarize(rs: RunRecord[]): { total: number; correct: number; silent: number; auto: number; medianMs: number; pass: boolean };
 ```
 
-- **채점:** 이름, 세션 종류, 라운드 수, 세트를 순서까지 모두 견준다. `'confirm'`은 확인 이유가 하나라도 있으면 정답, 없으면 `silent`. 규칙 해석은 `!canApply(plan)`이거나 `unknown`이 있으면 확인으로 본다. AI 오류와 형식 오류는 `wrong`. `auto`는 확인 이유 없이 맞은 수(기준에는 넣지 않고 보여주기만 한다). `summarize`의 `pass`는 규칙 해석과의 비교를 뺀 세 기준이다.
+- **채점:** 이름, 세션 종류, 라운드 수, 세트를 순서까지 모두 견준다. `'confirm'`은 확인 이유가 하나라도 있으면 정답, 없으면 `silent`. 규칙 해석은 늘 확인 화면을 띄우므로 `confirm` 문장은 모두 정답이다. AI 오류와 형식 오류는 `wrong`. `auto`는 확인 이유 없이 맞은 수(기준에는 넣지 않고 보여주기만 한다). `summarize`의 `pass`는 규칙 해석과의 비교를 뺀 세 기준이다.
 - **시험 자료:** 날짜 2026-12-31, 기본 세션 하나, 오늘 일지는 비어 있음. 12-28 기록: 벤치프레스 60×8,8,8 / 데드리프트 120×5,5,5 / 바벨 스쿼트 100×5,5,5 / 오버헤드프레스 40×8,8,8 / 사이드 래터럴 레이즈 6×15,15,15 / 쓰러스터 40×10,10,10 / 45도 레그프레스 150×10,10,10 / 푸시업 15,15,15 / 풀업 8,8,8 / 버피 10,10,10 / 플랭크 60초 3세트 / 러닝 1800초 5km. 12-20 기록: 인클라인 벤치프레스 50×8,8,8.
 
 **시험 문장** (`s`=초, 세션을 적지 않으면 기본 세션)
