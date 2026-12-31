@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
+import { live } from '../../data/repo';
 import { DEFAULT_RANGE, repo } from '../../data/repo';
 import { parseNum } from '../../lib/number';
 import type { Entry, EntryExercise, Exercise, ISODate, Session, WorkoutSet } from '../../types';
 import { measureOf, unitLabel } from '../../workout/measure';
 import { buildQuickSets, isValidSetCount, lastWorking, quickDefaults, type QuickValues } from '../../workout/quickAdd';
 import { applyReps, follows, toRounds } from '../../workout/sessions';
-import { isSpeech, type SpeechPlan } from '../../workout/speech';
+import { boxOf, findExercises, isSpeech, type SpeechPlan } from '../../workout/speech';
 import { ExercisePicker } from '../exercise/ExercisePicker';
+import { AiSpeech } from './AiSpeech';
 import { SpeechAdd } from './SpeechAdd';
+import { SpeechResult } from './SpeechResult';
 import { fmtNum, summarizeSets } from './format';
 
 type Field = 'weightKg' | 'count' | 'setCount' | 'durationMin' | 'distanceKm';
@@ -21,7 +24,13 @@ export function QuickAdd(p: {
   onAdd(ex: Exercise, sets: WorkoutSet[]): void;
   /** 오늘 일지. 말한 운동이 이미 있는지 본다 */
   sessions: Session[]; blocks: EntryExercise[];
-  onSpeech(plan: SpeechPlan, append: ReadonlySet<string>): void;
+  /** 기록하고 되돌릴 때 쓸 번호를 돌려준다 */
+  onSpeech(plan: SpeechPlan, append: ReadonlySet<string>): number;
+  routineId: string | null;
+  /** 직접 고치거나 말로 기록한 운동 */
+  touched(): ReadonlySet<string>;
+  undoId: number | null;
+  onUndo(): void;
   /** 운동을 골라 놓거나 말해 놓고 아직 추가하지 않은 상태인지 */
   onPendingChange?(pending: boolean): void;
 }) {
@@ -39,6 +48,30 @@ export function QuickAdd(p: {
 
   const [said, setSaid] = useState('');
   const speech = useMemo(() => isSpeech(said, [...p.exercises.values()]), [said, p.exercises]);
+
+  const link = live.aiLink();
+  const aliases = live.aliases();
+  /** 마지막으로 말해서 기록한 것. 그 뒤에 일지를 고치면 되돌릴 수 없어 숨긴다 */
+  const [spoken, setSpoken] = useState<{ id: number; text: string; plan: SpeechPlan; append: ReadonlySet<string>; learned: string[] } | null>(null);
+  const apply = (plan: SpeechPlan, append: ReadonlySet<string>) => {
+    const id = p.onSpeech(plan, append);
+    if (link) {
+      // 등록된 이름과 다르게 부르는 말은 기억해 두고 다시 묻지 않는다
+      const ctx = { exercises: [...p.exercises.values()], entries: p.entries, date: p.date, sessions: p.sessions, blocks: p.blocks, sessionId: p.session.id };
+      const more = Object.fromEntries(plan.groups.flatMap((g) => g.items).filter((i) => i.exercise && aliases?.[i.said] !== i.exercise.id && !findExercises(i.said, ctx, boxOf(ctx)).some((e) => e.id === i.exercise!.id)).map((i) => [i.said, i.exercise!.id]));
+      if (Object.keys(more).length) void repo.saveAliases(more);
+      setSpoken({ id, text: said, plan, append, learned: Object.keys(more) });
+    }
+    setSaid('');
+  };
+  const undo = () => {
+    if (!spoken) return;
+    p.onUndo();
+    if (spoken.learned.length) void repo.forgetAliases(spoken.learned);
+    // 고쳐서 다시 말할 수 있게 글을 돌려준다. 그 사이 새로 적은 글은 지우지 않는다
+    setSaid((t) => t || spoken.text);
+    setSpoken(null);
+  };
 
   const { onPendingChange } = p;
   const pending = picked !== null || speech;
@@ -67,10 +100,15 @@ export function QuickAdd(p: {
   }, [ex, p.entries, p.date, target]);
 
   if (!ex) {
-    return <ExercisePicker onPick={setPicked} text={said} onText={setSaid} sentence={speech && (
-      <SpeechAdd text={said} date={p.date} entries={p.entries} exercises={p.exercises} sessions={p.sessions} blocks={p.blocks} session={p.session}
-        onApply={(plan, append) => { setSaid(''); p.onSpeech(plan, append); }} onCancel={() => setSaid('')} />
-    )} />;
+    const common = { text: said, date: p.date, entries: p.entries, exercises: p.exercises, sessions: p.sessions, blocks: p.blocks, session: p.session, onApply: apply, onCancel: () => setSaid('') };
+    return (<>
+      <ExercisePicker onPick={setPicked} text={said} onText={setSaid} sentence={speech && link !== undefined && (link
+        // 글을 고치면 새로 시작한다. 해석 중이던 답은 버린다
+        ? <AiSpeech key={said} {...common} link={link} aliases={aliases ?? {}} routineId={p.routineId ?? undefined} touched={p.touched} />
+        : <SpeechAdd {...common} />
+      )} />
+      {spoken && spoken.id === p.undoId && <SpeechResult plan={spoken.plan} append={spoken.append} sessions={p.sessions} onUndo={undo} />}
+    </>);
   }
 
   const values: QuickValues = {

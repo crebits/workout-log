@@ -173,3 +173,5 @@ textarea { width: 100%; resize: vertical; }
 .speech .missing { border-color: var(--warn); }
 .speech .what { font-weight: 600; }
 .hint.warn { color: var(--warn); }
+.speech-result { margin-top: 6px; display: grid; gap: 6px; }
+.speech-result p { margin: 0; }

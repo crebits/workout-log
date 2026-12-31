@@ -161,5 +161,6 @@ export const live = {
   entries: () => useLiveQuery(() => repo.listEntries(), []),
   settings: () => useLiveQuery(() => repo.getSettings(), []),
   aiLink: () => useLiveQuery(() => repo.getAiLink(), []),
+  prefilled: (date: ISODate) => useLiveQuery(() => repo.getPrefilled(date), [date]),
   aliases: () => useLiveQuery(() => repo.getAliases(), []),
 };

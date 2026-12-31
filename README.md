@@ -31,8 +31,8 @@ npm run build && npm run preview   # http://localhost:4173/workout-log/
 cd server && npm install
 npx wrangler login
 npm run deploy
-openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' > ../../workout-log-ai-key.txt   # 저장소 밖에 보관
-npx wrangler secret put ACCESS_KEY < ../../workout-log-ai-key.txt
+(umask 077; openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' > ~/workout-log-ai-key.txt)   # 저장소 밖에 보관
+npx wrangler secret put ACCESS_KEY < ~/workout-log-ai-key.txt
 ```
 
 앱의 설정 → **AI 연결**에 배포된 주소와 접속 키를 넣습니다. 모델은 `server/wrangler.jsonc`의 `PARSE_MODELS`로 바꾸고, 바꾸기 전에 `npm run eval -- --model gemma`로 비교합니다.

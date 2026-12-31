@@ -6,6 +6,13 @@ import type { ParseRequest } from './contract';
 /** 보낸 번호를 되찾는 표. 번호 n은 배열 위치 + 1 */
 export interface Refs { exercises: Exercise[]; sessions: Session[] }
 
+/** 기다리는 동안 일지가 바뀌었을 수 있어 지금의 운동과 세션으로 다시 잇는다. 사라진 것이 있으면 null */
+export function currentRefs(refs: Refs, ctx: SpeechContext): Refs | null {
+  const exercises = refs.exercises.map((e) => ctx.exercises.find((x) => x.id === e.id && !x.deletedAt));
+  const sessions = refs.sessions.map((s) => ctx.sessions.find((x) => x.id === s.id));
+  return exercises.every((e) => e !== undefined) && sessions.every((s) => s !== undefined) ? { exercises, sessions } : null;
+}
+
 /** 문장과 고를 수 있는 운동·세션만 담는다. 지난 기록은 앱이 채우므로 보내지 않는다 */
 export function buildRequest(text: string, ctx: SpeechContext): { request: ParseRequest; refs: Refs } {
   const exercises = ctx.exercises.filter((e) => !e.deletedAt);

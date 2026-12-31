@@ -224,11 +224,13 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
                     </SortableContext>
                   </DndContext>
                   <QuickAdd date={date} entries={s.entries} exercises={s.exercises} session={session} sessions={sessions} blocks={s.draft.exercises}
-                    onSpeech={(plan, append) => {
-                      const next = applySpeech({ sessions, exercises: s.draft.exercises }, plan, append, (id) => s.exercises.get(id));
+                    routineId={s.draft.routineId} touched={s.touched} undoId={s.undoId} onUndo={s.undo}
+                    onSpeech={(plan, append) => s.record((d) => {
+                      const next = applySpeech({ sessions: d.sessions ?? [], exercises: d.exercises }, plan, append, (id) => s.exercises.get(id));
                       if (next.keys.length) setOpenKey(next.keys[0]);
-                      change((d) => ({ ...d, sessions: next.sessions, exercises: next.exercises }));
-                    }}
+                      const { sessions: list, items } = wrap(next.sessions, next.exercises);
+                      return { draft: { ...d, sessions: list, exercises: items }, keys: next.keys };
+                    })}
                     onPendingChange={(on) => { quickPending.current += on ? 1 : -1; }} onAdd={(ex, sets) => {
                       // 이 세션에 같은 운동이 이미 있으면 세트를 이어 붙이고(라운드면 새 값으로 바꾸고), 그 운동을 펼친다
                       const nb: EntryExercise = { exerciseId: ex.id, sessionId: session.id, order: s.draft.exercises.length, sets };
