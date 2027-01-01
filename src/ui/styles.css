@@ -185,3 +185,5 @@ textarea { width: 100%; resize: vertical; }
 .plan-session { display: grid; gap: 4px; }
 .suggest-plan .panel input { flex: none; padding: 8px 4px; text-align: center; }
 .suggest-plan .panel .picker input { flex: 1; padding: 8px 10px; text-align: left; }
+.suggest-plan .item-fields { gap: 6px; font-size: .85rem; white-space: nowrap; }
+.suggest-plan p { margin: 0; }
