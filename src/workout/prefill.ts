@@ -1,4 +1,4 @@
-import type { Entry, EntryExercise, Exercise, ISODate, Routine, Session, Settings, WorkoutSet } from '../types';
+import type { Entry, EntryExercise, Exercise, ISODate, Routine, RoutineItem, Session, Settings, WorkoutSet } from '../types';
 import { decideProgression, type Range } from '../core/progression';
 import { findLast } from './lookup';
 import { applyReps, arrange, blockKey, DEFAULT_ROUNDS, follows, progresses, resizeReps, sessionOf, toRounds } from './sessions';
@@ -13,6 +13,13 @@ export interface ExerciseHint {
 }
 
 const roundTo = (value: number, step: number) => Math.round(Math.round(value / step) * step * 1000) / 1000;
+
+/** 추천 루틴의 첫 기록에 채울 세트. 추천한 값이 없으면 없음 */
+function startSet(item: RoutineItem, ex: Exercise | undefined): WorkoutSet | undefined {
+  if (ex?.type === 'cardio') return item.targetDurationMin ? { isWarmup: false, durationSec: item.targetDurationMin * 60 } : undefined;
+  if (!item.startReps) return undefined;
+  return { ...withCount(measureOf(ex), { isWarmup: false }, item.startReps), ...(ex?.type === 'weight' && item.startWeightKg ? { weightKg: item.startWeightKg } : {}) };
+}
 
 export function buildPrefill(a: {
   routine: Routine; exercises: Map<string, Exercise>; entries: Entry[]; date: ISODate; deload: boolean; settings: Settings;
@@ -52,17 +59,19 @@ export function buildPrefill(a: {
       ...(found?.session?.mode === 'rounds' ? { lastRounds: found.session.rounds } : {}), ...(found?.after ? { after: true } : {}),
     };
     hints[blockKey(at)] = hint;
-    if (!lastSets || lastSets.length === 0) return { ...at, sets: fit([{ isWarmup: false }]) };
+    // 추천 루틴의 첫날: 다른 루틴에서 한 기록보다 추천한 값을 먼저 쓴다
+    const first = found?.sameSlot ? undefined : startSet(item, ex);
+    if (!first && (!lastSets || lastSets.length === 0)) return { ...at, sets: fit([{ isWarmup: false }]) };
 
     const range: Range = { min: item.targetRepsMin, max: item.targetRepsMax };
     const m = measureOf(ex);
-    const warmups = lastSets.filter((s) => s.isWarmup);
-    let working = lastSets.filter((s) => !s.isWarmup);
+    const warmups = first ? [] : lastSets!.filter((s) => s.isWarmup);
+    let working = first ? [first] : lastSets!.filter((s) => !s.isWarmup);
 
     // 올릴 차례는 같은 루틴·같은 자리의 지난번 기록일 때만 판단한다 (스펙 6.3)
     // 이후 기록이면 올릴 차례를 판단하지 않는다 (앞날 기록으로 무게를 올리면 안 되므로)
     // 공통 횟수(21-15-9)를 따르는 운동은 횟수가 정해져 있어 판단하지 않는다
-    const judge = !shared && !found!.after && found!.sameSlot && progresses(session?.kind) && progresses(found!.session?.kind);
+    const judge = !first && !shared && !found!.after && found!.sameSlot && progresses(session?.kind) && progresses(found!.session?.kind);
     if (judge && ex?.type === 'weight' && working.length > 0) {
       const res = decideProgression(working.map((s) => ({ load: s.weightKg ?? null, value: countOf(m, s) ?? 0 })), range, ex.incrementKg);
       hint.ready = res.ready;
@@ -71,6 +80,10 @@ export function buildPrefill(a: {
       }
     } else if (judge && ex?.type === 'bodyweight') {
       hint.bodyweightReady = working.length > 0 && working.every((s) => (countOf(m, s) ?? 0) >= range.max);
+    }
+
+    if (item.targetSets && ex?.type !== 'cardio' && session?.mode !== 'rounds' && working.length > 0) {
+      working = Array.from({ length: item.targetSets }, (_, i) => ({ ...working[Math.min(i, working.length - 1)] }));
     }
 
     if (deloads(session) && working.length > 0) {

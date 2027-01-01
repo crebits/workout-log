@@ -55,7 +55,7 @@ function readUsage(answer: unknown): Completion['usage'] {
 }
 
 /** 모델 하나를 불러 JSON을 받는다. 실패는 모두 AiError로 알린다 */
-export async function complete(ai: AiRunner, spec: ModelSpec, prompt: Prompt, schema: object, timeoutMs: number): Promise<Completion> {
+export async function complete(ai: AiRunner, spec: ModelSpec, prompt: Prompt, schema: object, timeoutMs: number, temperature = 0): Promise<Completion> {
   const system = spec.json === 'prompt' ? `${prompt.system}\n\n다음 JSON 스키마에 맞는 JSON만 답한다. 다른 말은 쓰지 않는다.\n${JSON.stringify(schema)}` : prompt.system;
   const start = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,7 +63,7 @@ export async function complete(ai: AiRunner, spec: ModelSpec, prompt: Prompt, sc
     const answer = await Promise.race([
       ai.run(spec.id, {
         messages: [{ role: 'system', content: system }, { role: 'user', content: prompt.user }],
-        temperature: 0, max_tokens: spec.maxTokens, ...responseFormat(spec.json, schema),
+        temperature, max_tokens: spec.maxTokens, ...responseFormat(spec.json, schema),
         ...(spec.thinking === false ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       }),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new AiError('timeout', `${timeoutMs}ms 안에 답이 없음`)), timeoutMs); }),

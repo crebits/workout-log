@@ -1,6 +1,8 @@
 import { checkParse, checkRequest, PARSE_SCHEMA, type ParseRequest, type ParseResponse } from '../../src/ai/contract';
 import { checkListen, MAX_AUDIO } from '../../src/ai/listen';
+import { checkSuggestRequest } from '../../src/ai/suggest';
 import { listen } from './listen';
+import { suggestOnce } from './suggest';
 import { AiError, complete, type AiErrorKind, type AiRunner, type ModelSpec } from './model';
 import { modelsFrom } from './models';
 import { parsePrompt } from './parsePrompt';
@@ -60,7 +62,7 @@ function parse(req: ParseRequest, models: ModelSpec[], ai: AiRunner): Promise<Pa
 
 async function answer(req: Request, env: Env): Promise<object | Fail> {
   const at = `${req.method} ${new URL(req.url).pathname}`;
-  if (at !== 'GET /v1/check' && at !== 'POST /v1/parse' && at !== 'POST /v1/listen') return 'path';
+  if (at !== 'GET /v1/check' && at !== 'POST /v1/parse' && at !== 'POST /v1/listen' && at !== 'POST /v1/suggest') return 'path';
   if (!env.ACCESS_KEY || env.ACCESS_KEY.length < MIN_KEY) return 'config';
   if (!(await sameKey(req.headers.get('Authorization') ?? '', `Bearer ${env.ACCESS_KEY}`))) return 'key';
   let models: ModelSpec[];
@@ -80,6 +82,14 @@ async function answer(req: Request, env: Env): Promise<object | Fail> {
     const heard = await listen(said, env.AI);
     log('listen', Date.now() - from, typeof heard === 'string' ? heard : 'ok');
     return typeof heard === 'string' ? (heard === 'limit' ? 'limit' : 'ai') : heard;
+  }
+  if (at === 'POST /v1/suggest') {
+    const want = checkSuggestRequest(body);
+    if (!want) return 'request';
+    const from = Date.now();
+    const got = await suggestOnce(want, env.AI);
+    log('suggest', Date.now() - from, typeof got === 'string' ? got : 'ok');
+    return typeof got === 'string' ? (got === 'limit' ? 'limit' : 'ai') : got;
   }
   const ask = checkRequest(body);
   return ask ? parse(ask, models, env.AI) : 'request';

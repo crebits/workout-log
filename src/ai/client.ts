@@ -1,4 +1,5 @@
 import { checkHeard, type ListenRequest, type ListenResponse } from './listen';
+import { checkSuggest, type SuggestRequest, type SuggestResponse } from './suggest';
 import { checkParse, type ParseRequest, type ParseResponse } from './contract';
 
 /** 내 서버 연결. 백업에 들어가지 않게 meta 테이블에 둔다 */
@@ -7,6 +8,8 @@ export interface AiLink { url: string; key: string; /** 확실하면 확인 없�
 const TIMEOUT_MS = 12_000;
 /** 녹음은 올리는 시간이 더 든다 */
 const LISTEN_MS = 20_000;
+/** 추천은 답이 길다. iOS는 60초가 지나면 연결을 끊는다 */
+const SUGGEST_MS = 58_000;
 
 export class AiFail extends Error {
   constructor(readonly kind: 'key' | 'limit' | 'offline' | 'cancelled') { super(kind); this.name = 'AiFail'; }
@@ -57,6 +60,13 @@ export async function askParse(link: AiLink, request: ParseRequest, cancel?: Abo
 /** 녹음한 말을 글로 바꾼다. 실패는 모두 AiFail */
 export async function askListen(link: AiLink, request: ListenRequest, cancel?: AbortSignal): Promise<ListenResponse> {
   const res = checkHeard(await call(link, '/v1/listen', request, cancel, LISTEN_MS));
+  if (!res) throw new AiFail('offline');
+  return res;
+}
+
+/** 루틴을 추천받는다. 실패는 모두 AiFail */
+export async function askSuggest(link: AiLink, request: SuggestRequest, cancel?: AbortSignal): Promise<SuggestResponse> {
+  const res = checkSuggest(await call(link, '/v1/suggest', request, cancel, SUGGEST_MS), request);
   if (!res) throw new AiFail('offline');
   return res;
 }

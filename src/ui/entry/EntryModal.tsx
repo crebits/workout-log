@@ -197,7 +197,7 @@ export function EntryModal({ date, onClose }: { date: ISODate; onClose(): void }
           <div className="row">
             <select aria-label="루틴" value={s.draft.routineId ?? ''} onChange={(e) => { s.selectRoutine(e.target.value || null); setOpenKey(undefined); }}>
               <option value="">루틴 없음</option>
-              {s.routines.filter((r) => !r.deletedAt || r.id === s.draft.routineId).map((r) => (
+              {s.routines.filter((r) => (!r.deletedAt && !r.archivedAt) || r.id === s.draft.routineId).map((r) => (
                 <option key={r.id} value={r.id} disabled={!!r.deletedAt}>{r.deletedAt ? `${routineTitle(r)} (삭제된 루틴)` : routineTitle(r)}</option>
               ))}
             </select>
@@ -282,7 +282,7 @@ function RegisterPanel({ s, routine, onDone }: { s: ReturnType<typeof useEntryDr
 
   const saveNew = async () => {
     if (!name.trim()) return;
-    const order = Math.max(-1, ...s.routines.filter((r) => !r.deletedAt).map((r) => r.order)) + 1;
+    const order = Math.max(-1, ...s.routines.filter((r) => !r.deletedAt && !r.archivedAt).map((r) => r.order)) + 1;
     const r = await repo.saveRoutine({ name: name.trim(), kind: 'workout', intensity: intensity || null, order, ...plan() });
     s.update((d) => ({ ...d, routineId: r.id }), { touchesSets: false });
     onDone();

@@ -1,11 +1,16 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from './db';
-import type { BaseRecord, Entry, Exercise, ISODate, Routine, Settings } from '../types';
-import { DEFAULT_SETTINGS } from '../types';
+import type { BaseRecord, Entry, Exercise, ISODate, Routine, RoutineItem, Settings } from '../types';
+import { DEFAULT_INCREMENT_KG, DEFAULT_SETTINGS } from '../types';
 import type { AiLink } from '../ai/client';
+import { checkWish, DEFAULT_WISH, type Wish } from '../ai/suggest';
 
 export type EntryDraft = Pick<Entry, 'date' | 'routineId' | 'isDeload' | 'memo' | 'exercises' | 'sessions'>;
 type Input<T extends BaseRecord> = Omit<T, keyof BaseRecord> & Partial<BaseRecord>;
+
+export type NewExerciseInput = Pick<Exercise, 'name' | 'type' | 'measure' | 'primaryMuscles'>;
+/** 등록할 루틴. 운동은 id 또는 새로 만들 운동 */
+export type PlannedRoutine = Pick<Routine, 'name' | 'kind' | 'intensity' | 'sessions'> & { items: (Omit<RoutineItem, 'exerciseId'> & { exercise: string | NewExerciseInput })[] };
 
 const notDeleted = <T extends BaseRecord>(r: T) => !r.deletedAt;
 const normName = (s: string) => s.trim().toLowerCase();
@@ -26,6 +31,11 @@ function stamp<T extends BaseRecord>(input: Input<T>, existing?: T): T {
     createdAt: existing?.createdAt ?? input.createdAt ?? t,
     updatedAt: t,
   } as T;
+}
+
+async function archive(routines: Routine[]): Promise<void> {
+  const at = now();
+  for (const r of routines) await db.routines.update(r.id, { archivedAt: at, updatedAt: at });
 }
 
 /** 단위를 바꿀 때 루틴 목표 범위 기본값 */
@@ -67,7 +77,7 @@ export const repo = {
       let changed = 0;
       for (const r of await db.routines.toArray()) {
         if (r.deletedAt || !r.items.some((i) => i.exerciseId === id)) continue;
-        const items = r.items.map((i) => (i.exerciseId === id ? { ...i, targetRepsMin: range.min, targetRepsMax: range.max } : i));
+        const items = r.items.map((i) => (i.exerciseId === id ? { ...i, targetRepsMin: range.min, targetRepsMax: range.max, startWeightKg: undefined, startReps: i.startReps && range.min } : i));
         await db.routines.put({ ...r, items, updatedAt: now() });
         changed++;
       }
@@ -80,7 +90,7 @@ export const repo = {
 
   async listRoutines(opts?: { includeDeleted?: boolean }): Promise<Routine[]> {
     const all = await db.routines.toArray();
-    return (opts?.includeDeleted ? all : all.filter(notDeleted)).sort((a, b) => a.order - b.order);
+    return (opts?.includeDeleted ? all : all.filter((r) => notDeleted(r) && !r.archivedAt)).sort((a, b) => a.order - b.order);
   },
   async saveRoutine(input: Input<Routine>): Promise<Routine> {
     const existing = input.id ? await db.routines.get(input.id) : undefined;
@@ -90,6 +100,44 @@ export const repo = {
   },
   async deleteRoutine(id: string): Promise<void> {
     await db.routines.update(id, { deletedAt: now(), updatedAt: now() });
+  },
+  /**
+   * 추천 루틴을 한 번에 등록한다. replace면 지금 순환을 모두 보관하고, append면 뒤에 붙인다.
+   * 새 운동은 같은 이름이 있으면 그것을 쓴다. 중간에 실패하면 아무것도 바뀌지 않는다.
+   */
+  async registerPlan(plan: PlannedRoutine[], mode: 'replace' | 'append'): Promise<void> {
+    await db.transaction('rw', db.exercises, db.routines, async () => {
+      const idOf = async (e: string | NewExerciseInput): Promise<string> => {
+        if (typeof e !== 'string') return ((await repo.findExerciseByName(e.name)) ?? (await repo.saveExercise({ ...e, incrementKg: DEFAULT_INCREMENT_KG, secondaryMuscles: [], note: '' }))).id;
+        const ex = await db.exercises.get(e);
+        if (!ex || ex.deletedAt) throw new Error('지워진 운동이 있음');
+        return e;
+      };
+      const current = await repo.listRoutines();
+      if (mode === 'replace') await archive(current);
+      let order = mode === 'replace' ? 0 : Math.max(-1, ...current.map((r) => r.order)) + 1;
+      for (const r of plan) {
+        const items: RoutineItem[] = [];
+        for (const { exercise, ...i } of r.items) items.push({ ...i, exerciseId: await idOf(exercise) });
+        await repo.saveRoutine({ ...r, items, order: order++ });
+      }
+    });
+  },
+  /** 지금 순환을 보관하고, 그때 함께 보관했던 루틴을 원래 순서로 되살린다 */
+  async restoreCycle(archivedAt: number): Promise<void> {
+    await db.transaction('rw', db.routines, async () => {
+      const back = (await db.routines.toArray()).filter((r) => notDeleted(r) && r.archivedAt === archivedAt);
+      if (!back.length) return;
+      await archive(await repo.listRoutines());
+      for (const r of back) await db.routines.update(r.id, { archivedAt: undefined, updatedAt: now() });
+    });
+  },
+  /** 보관한 루틴 하나를 지금 순환 맨 뒤에 붙인다 */
+  async restoreRoutine(id: string): Promise<void> {
+    await db.transaction('rw', db.routines, async () => {
+      const order = Math.max(-1, ...(await repo.listRoutines()).map((r) => r.order)) + 1;
+      await db.routines.update(id, { archivedAt: undefined, order, updatedAt: now() });
+    });
   },
   async reorderRoutines(ids: string[]): Promise<void> {
     await db.transaction('rw', db.routines, async () => {
@@ -128,6 +176,10 @@ export const repo = {
     const p = await readMeta<{ date: ISODate; sets: Prefilled } | null>('prefilled', null);
     return p?.date === date ? p.sets : {};
   },
+
+  /** 마지막으로 고른 루틴 추천 조건 */
+  getWish: async (): Promise<Wish> => checkWish(await readMeta<unknown>('wish', null)) ?? DEFAULT_WISH,
+  async saveWish(wish: Wish): Promise<void> { await db.meta.put({ key: 'wish', value: wish }); },
 
   getAiLink: () => readMeta<AiLink | null>('aiLink', null),
   async saveAiLink(link: AiLink): Promise<void> { await db.meta.put({ key: 'aiLink', value: link }); },

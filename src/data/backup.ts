@@ -46,7 +46,7 @@ export function parseBackup(text: string): BackupFile {
 
 const norm = (s: string) => s.trim().toLowerCase();
 const restOrdinals = (rs: Routine[]) =>
-  rs.filter((r) => r.kind === 'rest' && !r.deletedAt).sort((a, b) => a.order - b.order).map((r) => r.id);
+  rs.filter((r) => r.kind === 'rest' && !r.deletedAt && !r.archivedAt).sort((a, b) => a.order - b.order).map((r) => r.id);
 
 async function buildMaps(file: BackupFile) {
   const curEx = await db.exercises.toArray();
@@ -63,10 +63,10 @@ async function buildMaps(file: BackupFile) {
   for (const r of file.routines) {
     const byId = curRt.find((c) => c.id === r.id);
     let match: string | undefined = byId?.id;
-    if (!match && !r.deletedAt) {
+    if (!match && !r.deletedAt && !r.archivedAt) {
       match = r.kind === 'rest'
         ? curRest[incRest.indexOf(r.id)]
-        : curRt.find((c) => !c.deletedAt && c.kind === 'workout' && norm(c.name) === norm(r.name))?.id;
+        : curRt.find((c) => !c.deletedAt && !c.archivedAt && c.kind === 'workout' && norm(c.name) === norm(r.name))?.id;
     }
     routineIdMap[r.id] = match ?? r.id;
   }
@@ -104,12 +104,12 @@ export async function applyImport(plan: ImportPlan, onConflict: 'keep' | 'replac
       if (!cur || e.updatedAt > cur.updatedAt) await db.exercises.put(e);
     }
     // 새로 들어오는 루틴은 기존 루틴 뒤에 백업 순서대로 붙인다 (순서 번호가 겹치지 않게)
-    let nextOrder = Math.max(-1, ...(await db.routines.toArray()).filter((r) => !r.deletedAt).map((r) => r.order)) + 1;
+    let nextOrder = Math.max(-1, ...(await db.routines.toArray()).filter((r) => !r.deletedAt && !r.archivedAt).map((r) => r.order)) + 1;
     for (const r of [...incoming.routines].sort((a, b) => a.order - b.order)) {
       if ((routineIdMap[r.id] ?? r.id) !== r.id) continue;
       const cur = await db.routines.get(r.id);
       const mapped = { ...r, items: r.items.map((i) => ({ ...i, exerciseId: exId(i.exerciseId) })) };
-      if (!cur) await db.routines.put(r.deletedAt ? mapped : { ...mapped, order: nextOrder++ });
+      if (!cur) await db.routines.put(r.deletedAt || r.archivedAt ? mapped : { ...mapped, order: nextOrder++ });
       else if (r.updatedAt > cur.updatedAt) await db.routines.put(mapped);
     }
     for (const e of incoming.entries.filter((x) => !x.deletedAt)) {
