@@ -177,6 +177,19 @@ export const repo = {
     return p?.date === date ? p.sets : {};
   },
 
+  /** 등록했거나 지운 받은 기록의 번호. 서버에서 지우지 못했어도 다시 보여주지 않는다 */
+  getReceived: () => readMeta<string[]>('received', []),
+  /** 받은 기록을 일지에 넣고 처리했다고 적는다. make가 없으면 넣지 않고 적기만 한다. 이미 처리한 기록이면 아무것도 하지 않는다 */
+  async receive(id: string, date?: ISODate, make?: (base: Entry | undefined, prefilled: Prefilled) => EntryDraft, aliases: Record<string, string> = {}): Promise<void> {
+    await db.transaction('rw', db.entries, db.meta, async () => {
+      const done = await repo.getReceived();
+      if (done.includes(id)) return;
+      if (date && make) await repo.saveEntry(make(await repo.getEntry(date), await repo.getPrefilled(date)));
+      if (Object.keys(aliases).length) await repo.saveAliases(aliases);
+      await db.meta.put({ key: 'received', value: [...done, id].slice(-200) });
+    });
+  },
+
   /** 마지막으로 고른 루틴 추천 조건 */
   getWish: async (): Promise<Wish> => checkWish(await readMeta<unknown>('wish', null)) ?? DEFAULT_WISH,
   async saveWish(wish: Wish): Promise<void> { await db.meta.put({ key: 'wish', value: wish }); },

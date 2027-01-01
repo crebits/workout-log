@@ -1,5 +1,6 @@
 import { checkHeard, type ListenRequest, type ListenResponse } from './listen';
 import { checkSuggest, type SuggestRequest, type SuggestResponse } from './suggest';
+import { checkInbox, type InboxItem } from './inbox';
 import { checkParse, type ParseRequest, type ParseResponse } from './contract';
 
 /** 내 서버 연결. 백업에 들어가지 않게 meta 테이블에 둔다 */
@@ -70,6 +71,16 @@ export async function askSuggest(link: AiLink, request: SuggestRequest, cancel?:
   if (!res) throw new AiFail('offline');
   return res;
 }
+
+/** Claude가 보내 서버가 맡아 둔 기록 */
+export async function askInbox(link: AiLink): Promise<InboxItem[]> {
+  const res = checkInbox(await call(link, '/v1/inbox'));
+  if (!res) throw new AiFail('offline');
+  return res;
+}
+
+/** 등록했거나 지운 기록을 서버에서도 지운다 */
+export async function doneInbox(link: AiLink, ids: string[]): Promise<void> { await call(link, '/v1/inbox/done', { ids }); }
 
 export async function checkLink(link: AiLink): Promise<void> {
   const r = await call(link, '/v1/check');

@@ -187,3 +187,9 @@ textarea { width: 100%; resize: vertical; }
 .suggest-plan .panel .picker input { flex: 1; padding: 8px 10px; text-align: left; }
 .suggest-plan .item-fields { gap: 6px; font-size: .85rem; white-space: nowrap; }
 .suggest-plan p { margin: 0; }
+.inbox { display: grid; gap: 8px; margin-bottom: 12px; }
+.inbox > .banner { width: 100%; text-align: left; font-weight: 600; }
+.inbox p { margin: 0; }
+.inbox div.item-fields { display: grid; gap: 6px; }
+.warn-text { color: var(--warn); }
+.mcp-url { overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
