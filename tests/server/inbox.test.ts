@@ -99,7 +99,7 @@ test('이전 규격: initialize부터 도구 목록까지', async () => {
   expect(await (await send(env, rpc('ping'))).json()).toEqual({ jsonrpc: '2.0', id: 7, result: {} });
   const { result: { tools } } = await (await send(env, rpc('tools/list'), { headers: { 'MCP-Protocol-Version': '2025-06-18' } })).json() as { result: { tools: { name: string; inputSchema: object }[] } };
   expect(tools.map((t) => t.name)).toEqual(['log_workout']);
-  expect(tools[0].inputSchema).toMatchObject({ type: 'object', required: ['exercises'] });
+  expect(tools[0].inputSchema).toMatchObject({ type: 'object', properties: { exercises: {}, metcons: {} } });
 });
 test('새 규격: 연결 절차 없이 요청마다 버전을 확인한다', async () => {
   const { env } = setup();
@@ -144,4 +144,17 @@ test('새 규격의 목록 답에는 얼마나 기억할지 적는다', async ()
     const r = await send(env, rpc(method, { _meta: { 'io.modelcontextprotocol/protocolVersion': NEW } }), { headers: { 'MCP-Protocol-Version': NEW, 'Mcp-Method': method } });
     expect(await r.json()).toMatchObject({ result: { ttlMs: expect.any(Number), cacheScope: 'private' } });
   }
+});
+test('메트콘을 운동 하나로 뭉쳐 보내면 metcons에 나눠 적으라고 돌려준다', async () => {
+  const { env, map } = setup();
+  for (const e of [{ name: '메트콘 (A1 12분 AMRAP)', sets: [{ duration_sec: 720 }] }, { name: '버피', section: 'metcon', sets: [{ reps: 10 }] }]) {
+    const r = await result(await send(env, log({ exercises: [e] })));
+    expect(r).toMatchObject({ isError: true });
+    expect(r.content[0].text).toMatch(/metcons/);
+  }
+  expect(map.size).toBe(0);
+  const r = await result(await send(env, log({ metcons: [{ name: 'A1', type: 'amrap', time_sec: 720, exercises: [{ name: '버피', reps: 8 }] }] })));
+  expect(r.isError).toBe(false);
+  expect(r.content[0].text).toMatch(/A1.*12분 AMRAP.*라운드 수 모름.*버피/s);
+  expect(map.size).toBe(1);
 });

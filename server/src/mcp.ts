@@ -1,4 +1,4 @@
-import { cleanLog, LOG_SCHEMA, type WorkoutLog } from '../../src/ai/inbox';
+import { cleanLog, LOG_SCHEMA, metconTitle, type WorkoutLog } from '../../src/ai/inbox';
 import type { Added } from './inbox';
 
 /** 연결 절차 없이 요청마다 버전을 적는 규격 */
@@ -24,10 +24,12 @@ async function logWorkout(args: unknown, today: string, add: (log: WorkoutLog) =
   const say = (text: string, isError = false) => ({ content: [{ type: 'text', text }], isError });
   const log = cleanLog(args, today);
   if (typeof log === 'string') return say(`보내지 않았습니다. 고쳐서 다시 보내세요. ${log}`, true);
+  const lump = log.exercises.find((e) => e.section === 'metcon' || /메트콘|와드|\b(amrap|emom|wod|metcon|for time)\b/i.test(e.name));
+  if (lump) return say(`보내지 않았습니다. "${lump.name}"은(는) exercises가 아니라 metcons에 적어야 합니다. metcons: [{ name, type: amrap|emom|for_time, time_sec, rounds(모르면 생략), extra_reps, exercises: [{ name, reps 또는 amount_text("3~5회") 또는 reps_by_round, weight_kg }] }]. 안에 든 운동을 하나씩 나눠 적고, 메모에 되풀이하지 마세요.`, true);
   let added: Added;
   try { added = await add(log); } catch { return say('서버가 기록을 맡지 못했습니다. 잠시 뒤 다시 보내세요.', true); }
   if (added === 'full') return say('보내지 못했습니다. 아직 등록하지 않은 기록이 너무 많습니다. 사용자에게 운동일지 앱에서 먼저 등록하라고 알려 주세요.', true);
-  const what = `${day(log.date)} ${log.exercises.map((e) => `${e.name} ${e.sets.length}세트`).join(', ')}`;
+  const what = `${day(log.date)} ${[...log.exercises.map((e) => `${e.name} ${e.sets.length}세트`), ...(log.metcons ?? []).map((m) => `메트콘 [${[metconTitle(m), m.rounds ? `${m.rounds}라운드` : '라운드 수 모름'].filter(Boolean).join(' · ')}: ${m.exercises.map((e) => e.name).join(', ')}]`)].join(', ')}`;
   return say(`${added === 'same' ? '이미 보낸 기록이라 하나만 두었습니다' : '운동일지로 보냈습니다'}: ${what}. 아직 일지에 들어가지 않았습니다. 운동일지 앱의 달력 화면에서 "받은 기록"을 확인하고 등록해야 한다고 사용자에게 알려 주세요.`);
 }
 

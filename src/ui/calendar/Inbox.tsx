@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { InboxItem } from '../../ai/inbox';
+import { metconTitle, type InboxItem } from '../../ai/inbox';
 import { live, repo } from '../../data/repo';
 import { dayTitle } from '../../lib/date';
 import type { Exercise, ISODate } from '../../types';
-import { alreadyIn, guessRoutine, matchName, mergeLog, misfit, sameName, toSets } from '../../workout/receive';
+import { alreadyIn, guessRoutine, itemsOf, matchName, mergeLog, misfit, sameName, toSets } from '../../workout/receive';
 import { routineTitle } from '../../workout/routineTitle';
-import { SESSION_LABEL } from '../../workout/sessions';
+import { clock, SESSION_LABEL } from '../../workout/sessions';
 import { activeRoutines, computeStatus } from '../../workout/status';
 import { describe } from '../entry/SpeechAdd';
 import { ExercisePicker } from '../exercise/ExercisePicker';
@@ -35,10 +35,11 @@ function Received({ item, today, onDone }: { item: InboxItem; today: ISODate; on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const log = useMemo(() => ({ ...item.log, date }), [item.log, date]);
+  const rows = useMemo(() => itemsOf(log), [log]);
 
   const found = useMemo(
-    () => (exercises && entries && aliases ? log.exercises.map((x) => matchName(x.name, exercises, entries, aliases, date)) : null),
-    [exercises, entries, aliases, log, date],
+    () => (exercises && entries && aliases ? rows.map((x) => matchName(x.name, exercises, entries, aliases, date)) : null),
+    [exercises, entries, aliases, rows, date],
   );
   const status = useMemo(
     () => (routines && entries && settings && exercises && date ? computeStatus(routines, entries, date, settings, new Map(exercises.map((e) => [e.id, e]))) : null),
@@ -60,7 +61,7 @@ function Received({ item, today, onDone }: { item: InboxItem; today: ISODate; on
   const register = async () => {
     setBusy(true); setError('');
     try {
-      const names = Object.fromEntries(Object.entries(chosen).map(([i, ex]) => [log.exercises[Number(i)].name, ex.id] as const)
+      const names = Object.fromEntries(Object.entries(chosen).map(([i, ex]) => [rows[Number(i)].name, ex.id] as const)
         .filter(([name]) => !sameName(name, exercises ?? [])));
       await repo.receive(item.id, date, (base, prefilled) => mergeLog(base, log, picks as Exercise[], {
         routineId, isDeload: base?.exercises.length ? base.isDeload : status!.deload.active, prefilled,
@@ -83,14 +84,18 @@ function Received({ item, today, onDone }: { item: InboxItem; today: ISODate; on
           {(past ? [...workouts, past] : workouts).map((r) => <option key={r.id} value={r.id}>{routineTitle(r)}</option>)}
         </select></label>
       <ul className="item-list">
-        {log.exercises.map((x, i) => {
+        {rows.map((x, i) => {
           const ex = picks[i]; const sets = ex && toSets(ex, x);
+          const m = x.metcon === undefined ? undefined : log.metcons![x.metcon];
+          const bare = x.sets.every((s) => !s.reps && !s.weight_kg && !s.duration_sec && !s.distance_km);
           return (
             <li key={i} className="row">
-              <span className="item-name">{ex?.name ?? x.name}{x.section !== 'general' && <span className="muted small"> {SESSION_LABEL[x.section]}</span>}</span>
+              {m && rows[i - 1]?.metcon !== x.metcon && <div className="item-fields small"><strong>{['메트콘', [metconTitle(m), m.rounds ? `${m.rounds}라운드${m.extra_reps ? ` +${m.extra_reps}회` : ''}` : '라운드 수 모름', m.time_sec && (!m.type || m.type === 'for_time') ? clock(m.time_sec) : ''].filter(Boolean).join(' · ')].join(' ')}</strong></div>}
+              <span className="item-name">{ex?.name ?? x.name}{x.section !== 'general' && !m && <span className="muted small"> {SESSION_LABEL[x.section]}</span>}</span>
               {ex && <button className="chip" aria-label={`${ex.name} 바꾸기`} aria-expanded={swap === i} onClick={() => setSwap(swap === i ? null : i)}>바꾸기</button>}
               <div className="item-fields small">
-                {ex && <div>{describe(ex, sets!)}{ex.type === 'cardio' && sets!.length > 1 ? ` 외 ${sets!.length - 1}세트` : ''}</div>}
+                {x.text && <div>{x.text}</div>}
+                {ex && !(x.text && bare) && <div>{describe(ex, sets!, m?.rounds)}{ex.type === 'cardio' && sets!.length > 1 ? ` 외 ${sets!.length - 1}세트` : ''}</div>}
                 {ex && !chosen[i] && !found[i].sure && <div className="warn-text">“{x.name}”(으)로 왔어요. 맞는 운동인지 확인해 주세요</div>}
                 {ex && misfit(ex, x) && <div className="warn-text">이 운동에 적을 칸이 없는 값이 있어 메모에 적어 둘게요: {misfit(ex, x)}</div>}
                 {!ex && <div className="warn-text">일지에 없는 이름이에요. 운동을 고르거나 새로 만들어 주세요</div>}
