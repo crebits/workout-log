@@ -33,10 +33,20 @@
 
 ## Tasks
 
-- [ ] **1. 모양과 검사** `src/ai/suggest.ts`, `src/workout/muscles.ts`, 테스트 `tests/ai/suggest.test.ts`, `tests/workout/muscles.test.ts`
-- [ ] **2. 지시문과 시험** `server/src/suggestPrompt.ts`, `server/eval/suggest.ts` — 8개 조건, 두 번 안에 통과 90% 이상. 못 미치면 여기서 멈추고 붙여넣기 방식으로 바꾼다
-- [ ] **3. 서버 경로** `POST /v1/suggest`, `askSuggest`
-- [ ] **4. 저장** `types.ts`, `repo.registerPlan/restoreCycle/restoreRoutine`, 보관 제외, 백업
-- [ ] **5. 미리 채우기와 편집 화면** `buildPrefill`, `RoutineEditor` 세트 수
-- [ ] **6. 추천 화면** `src/ui/routines/Suggest*.tsx`, 보관한 루틴 목록
-- [ ] **7. 확인** 전체 테스트, 빌드, 실제 AI로 화면 확인, 코드 리뷰, PR
+- [x] **1. 모양과 검사** `src/ai/suggest.ts`, `src/workout/muscles.ts`, 테스트 `tests/ai/suggest.test.ts`, `tests/workout/muscles.test.ts`
+- [x] **2. 지시문과 시험** `server/src/suggestPrompt.ts`, `server/eval/suggest.ts` — 8개 조건, 두 번 안에 통과 90% 이상. 못 미치면 여기서 멈추고 붙여넣기 방식으로 바꾼다
+- [x] **3. 서버 경로** `POST /v1/suggest`, `askSuggest`
+- [x] **4. 저장** `types.ts`, `repo.registerPlan/restoreCycle/restoreRoutine`, 보관 제외, 백업
+- [x] **5. 미리 채우기와 편집 화면** `buildPrefill`, `RoutineEditor` 세트 수
+- [x] **6. 추천 화면** `src/ui/routines/Suggest*.tsx`, 보관한 루틴 목록
+- [x] **7. 확인** 전체 테스트, 빌드, 실제 AI로 화면 확인, 코드 리뷰, PR
+
+## 시험 결과 (2027-01-01, Gemma 4 26B)
+
+- 처음에는 8개 조건 중 5개 통과. 실패는 대부분 예상 시간이 고른 시간에 크게 모자란 것이었다. 세트 수, 저중량 날 횟수, 부위당 주 20세트 상한을 앱이 맞추게 바꿨다(`tidy`).
+- 그 뒤 24번 중 24번 통과(앱이 맞춘 뒤의 값). 한 번에 보통 5~14초, 하루 무료량의 약 0.2~0.3%.
+- GLM 4.7 Flash는 없는 운동 이름을 지어내고 0~2개만 통과해 쓰지 않는다.
+
+## 남겨 둔 것
+
+- 보관한 루틴 하나를 먼저 되돌린 뒤 "이전 순환으로 바꾸기"를 누르면 그 루틴은 빠진 채 되살아난다. 그 루틴은 새로 보관한 묶음에 남는다.

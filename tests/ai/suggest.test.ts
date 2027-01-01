@@ -104,8 +104,14 @@ describe('앱이 바로잡는 것', () => {
     const [d] = fix(wish({ minutes: 90 }), day({ sessions: [...day().sessions, { kind: 'cardio', rounds: 1, items: [{ ex: 5, sets: 1, min: 10, max: 15 }] }] }));
     expect(d.sessions[2].items[0]).toMatchObject({ min: 17, max: 17 });
   });
-  test('유산소 세션에 섞인 다른 운동은 빼고, 비면 세션도 뺀다', () => {
-    const [d] = fix(wish({ minutes: 50 }), day({ sessions: [...day().sessions, { kind: 'cardio', rounds: 1, items: [{ ex: 6, sets: 1, min: 10, max: 10 }] }] }));
-    expect(d).toEqual(day());
+  test('유산소가 없는 유산소 세션은 서킷으로 바꾸고, 유산소는 한 라운드로 읽는다', () => {
+    const [d] = fix(wish(), day({ sessions: [{ kind: 'cardio', rounds: 1, items: [{ ex: 6, sets: 1, min: 10, max: 10 }] }] }));
+    expect(d.sessions[0]).toMatchObject({ kind: 'circuit', items: [{ ex: 6 }] });
+    const cardio = day({ sessions: [{ kind: 'cardio', rounds: 3, items: [{ ex: 5, sets: 1, min: 20, max: 20 }] }] });
+    expect(checkSuggest(res(cardio), req(wish()))!.days[0].sessions[0].rounds).toBe(1);
+  });
+  test('유산소 세션에 섞인 다른 운동은 뺀다', () => {
+    const [d] = fix(wish({ minutes: 50 }), day({ sessions: [...day().sessions, { kind: 'cardio', rounds: 1, items: [{ ex: 6, sets: 1, min: 10, max: 10 }, { ex: 5, sets: 1, min: 10, max: 10 }] }] }));
+    expect(d.sessions[2].items.map((i) => i.ex)).toEqual([5]);
   });
 });

@@ -58,15 +58,18 @@ async function buildMaps(file: BackupFile) {
     exerciseIdMap[e.id] = byId?.id ?? byName?.id ?? e.id;
   }
   const routineIdMap: Record<string, string> = {};
-  const curRest = restOrdinals(curRt);
-  const incRest = restOrdinals(file.routines);
+  // 이름이나 순서로 짝짓는 것은 id로 짝이 없는 루틴끼리만. 안 그러면 새 루틴이 곧 보관될 옛 루틴에 합쳐져 사라진다
+  const inFile = new Set(file.routines.map((r) => r.id)); const here = new Set(curRt.map((r) => r.id));
+  const free = curRt.filter((r) => !inFile.has(r.id));
+  const curRest = restOrdinals(free);
+  const incRest = restOrdinals(file.routines.filter((r) => !here.has(r.id)));
   for (const r of file.routines) {
     const byId = curRt.find((c) => c.id === r.id);
     let match: string | undefined = byId?.id;
     if (!match && !r.deletedAt && !r.archivedAt) {
       match = r.kind === 'rest'
         ? curRest[incRest.indexOf(r.id)]
-        : curRt.find((c) => !c.deletedAt && !c.archivedAt && c.kind === 'workout' && norm(c.name) === norm(r.name))?.id;
+        : free.find((c) => !c.deletedAt && !c.archivedAt && c.kind === 'workout' && norm(c.name) === norm(r.name))?.id;
     }
     routineIdMap[r.id] = match ?? r.id;
   }

@@ -52,3 +52,10 @@ test('지시문: 바라는 점은 자료로만, 다시 받을 때는 앞선 답�
   const again = suggestPrompt({ ...req, fix: { previous: { v: 1, ...good, days: [] }, problems: ['짧음'] } });
   expect(JSON.parse(again.user).problems).toEqual(['짧음']);
 });
+
+test('운동이 많아 요청이 커도 받는다', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const exercises = Array.from({ length: 300 }, (_, i) => ({ ...req.exercises[0], n: i + 1, name: '가'.repeat(60) }));
+  expect((await post(ai(good), { ...req, exercises })).status).toBe(200);
+  log.mockRestore();
+});

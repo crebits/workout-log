@@ -111,7 +111,7 @@ function readAnswer(x: unknown, wish: Wish, exercises: SuggestExercise[]): Sugge
       const s = obj(y);
       const kind = pick(s.kind, SUGGEST_KINDS);
       return {
-        kind, rounds: isRounds(kind) ? whole(s.rounds, 1, 20) : 1,
+        kind, rounds: isRounds(kind) && kind !== 'cardio' ? whole(s.rounds, 1, 20) : 1,
         items: arr(s.items, obj).filter((i) => known.has(i.ex as number)).map((i): SuggestItem => {
           const ex = i.ex as number;
           const min = whole(i.min, 1, 3600); const max = whole(i.max, 1, 3600);
@@ -228,7 +228,8 @@ export function tidy(res: SuggestResponse, req: Pick<SuggestRequest, 'wish' | 'e
   const level = intensities(req.wish);
   const days = res.days.map((d, k): SuggestDay => ({
     ...d,
-    sessions: d.sessions.map((s): SuggestSession => ({
+    // 유산소가 하나도 없는 유산소 세션은 서킷으로 본다
+    sessions: d.sessions.map((s) => (s.kind === 'cardio' && !s.items.some((i) => typeOf(i.ex) === 'cardio') ? { ...s, kind: 'circuit' as const, rounds: 3 } : s)).map((s): SuggestSession => ({
       ...s,
       items: s.items.filter((i, j) => s.items.findIndex((y) => y.ex === i.ex) === j && (s.kind !== 'cardio' || typeOf(i.ex) === 'cardio')).map((i) => {
         const e = all.get(i.ex);

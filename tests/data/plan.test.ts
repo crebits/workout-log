@@ -74,3 +74,18 @@ test('세는 방식을 바꾸면 추천한 시작 값도 새 단위로 바뀐다
   expect(i).toMatchObject({ targetRepsMin: 30, startReps: 30 });
   expect(i.startWeightKg).toBeUndefined();
 });
+
+test('백업: 옛 순환이 그대로인 기기에 가져와도 새 루틴과 휴식이 빠지지 않는다', async () => {
+  const bench = await seed();
+  await repo.saveRoutine({ name: '휴식', kind: 'rest', intensity: null, order: 2, items: [] });
+  const before = JSON.stringify(await buildBackup());
+  await repo.registerPlan([{ ...plan(bench.id)[0], name: 'A' }, ...plan(bench.id)], 'replace');
+  const mine = (await repo.listRoutines())[0].id;
+  await repo.saveEntry({ date: '2027-01-01', routineId: mine, isDeload: false, memo: '', exercises: [] });
+  const after = JSON.stringify(await buildBackup());
+  await db.delete(); await db.open();
+  await applyImport(await planImport(parseBackup(before)), 'keep');
+  await applyImport(await planImport(parseBackup(after)), 'keep');
+  expect(await names()).toEqual(['A', '새 A', '휴식']);
+  expect((await repo.getEntry('2027-01-01'))?.routineId).toBe(mine);
+});

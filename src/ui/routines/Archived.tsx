@@ -4,12 +4,12 @@ import type { Routine } from '../../types';
 import { routineTitle } from '../../workout/routineTitle';
 
 /** 보관한 루틴. 함께 보관한 것끼리 묶어 한 번에 되돌린다 */
-export function Archived({ routines }: { routines: Routine[] }) {
+export function Archived({ routines, onRestore }: { routines: Routine[]; onRestore(): void }) {
   const old = routines.filter((r) => r.archivedAt && !r.deletedAt);
   if (!old.length) return null;
   const times = [...new Set(old.map((r) => r.archivedAt!))].sort((a, b) => b - a);
   const swap = (at: number, count: number) => {
-    if (window.confirm(`지금 루틴을 보관하고 이 순환(${count}칸)으로 바꿀까요?`)) void repo.restoreCycle(at);
+    if (window.confirm(`지금 루틴을 보관하고 이 순환(${count}칸)으로 바꿀까요?`)) { onRestore(); void repo.restoreCycle(at); }
   };
   return (
     <details className="archived">

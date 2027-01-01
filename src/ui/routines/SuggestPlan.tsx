@@ -57,7 +57,7 @@ export function SuggestPlan(p: {
                     <li key={i.ex.id} className="row">
                       <span className="item-name">{i.ex.name}{i.isNew && <span className="muted small"> 새 운동</span>}</span>
                       <button className="chip" aria-label={`${name} 바꾸기`} aria-expanded={swap === at} onClick={() => setSwap(swap === at ? '' : at)}>바꾸기</button>
-                      <button className="icon" aria-label={`${name} 빼기`} onClick={() => session(k, j, (x) => ({ ...x, items: x.items.filter((_, c) => c !== n) }))}>×</button>
+                      <button className="icon" aria-label={`${name} 빼기`} onClick={() => { setSwap(''); session(k, j, (x) => ({ ...x, items: x.items.filter((_, c) => c !== n) })); }}>×</button>
                       <div className="row item-fields">
                         {i.ex.type === 'cardio' ? <>{num(`${name} 시간(분)`, i.min, (v) => item(k, j, n, { min: v, max: v }))}<span className="muted">분</span></> : <>
                           {!isRounds(s.kind) && <>{num(`${name} 세트 수`, i.sets, (v) => item(k, j, n, { sets: v }))}<span className="muted">세트</span></>}

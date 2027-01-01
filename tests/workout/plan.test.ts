@@ -68,3 +68,14 @@ test('고치면 시간·세트·어긋난 점을 다시 셈한다', () => {
   plan[0].sessions[0].items[0].sets = '1';
   expect(measurePlan(plan, wish).problems.join()).toContain('고중량 복합 운동이 없음');
 });
+
+test('이름이 같은 새 운동이 둘이면 하나로 본다', () => {
+  const twice = { ...res, added: [...res.added, { ...res.added[1], n: 1003, name: '박스점프' }], days: [{ ...res.days[0], sessions: [{ kind: 'circuit' as const, rounds: 3, items: [item(1002), item(1003)] }] }, res.days[1]] };
+  expect(toPlan(twice, wish, all, all)[0].sessions[0].items).toHaveLength(1);
+});
+test('운동이 많으면 최근에 한 것부터 보낸다', () => {
+  const many = Array.from({ length: 320 }, (_, i) => ex({ name: `운동${i}` }));
+  const { sent } = buildSuggest(wish, [...many, bench], entries, today);
+  expect(sent).toHaveLength(300);
+  expect(sent[0]).toBe(bench);
+});

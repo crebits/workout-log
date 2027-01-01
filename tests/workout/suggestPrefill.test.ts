@@ -42,3 +42,10 @@ test('시작 무게: 최근 90일의 추정 1RM에서 거꾸로 셈해 10% 낮�
   expect(startWeight(bench, [at('2026-09-01', 200, 5)], '2027-01-10', 5)).toBeUndefined();
   expect(startWeight(burpee, [], '2027-01-10', 5)).toBeUndefined();
 });
+
+test('어림한 무게가 없으면 시작 횟수 이상 했던 지난 무게를 쓰고, 더 적게 했던 무게는 비워 둔다', () => {
+  const r = R(item(bench, { targetSets: 2, startReps: 12 }));
+  const last = (reps: number) => entry('2027-01-05', { exercises: [block(bench.id, [w(60, reps)])] });
+  expect(fill(r, [last(15)])).toEqual([[w(60, 12), w(60, 12)]]);
+  expect(fill(r, [last(5)])[0][0].weightKg).toBeUndefined();
+});

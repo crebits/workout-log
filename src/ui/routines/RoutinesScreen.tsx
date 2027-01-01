@@ -80,7 +80,7 @@ export function RoutinesScreen() {
         <button className="chip" onClick={() => void repo.saveRoutine({ name: '휴식', kind: 'rest', intensity: null, order: nextOrder, items: [] })}>+ 휴식</button>
         {link && <button className="chip" onClick={() => { setEditing(null); setSuggesting(true); }}>AI 추천</button>}
       </div>}
-      {all && <Archived routines={all} />}
+      {all && <Archived routines={all} onRestore={() => setEditing(null)} />}
     </section>
   );
 }

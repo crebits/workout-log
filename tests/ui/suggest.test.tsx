@@ -128,3 +128,22 @@ test('편집해도 추천 값을 잃지 않고, 목표 횟수를 바꾸면 어�
     fireEvent.change(screen.getByLabelText('벤치프레스 세트 수'), { target: { value: '' } });
   })).toEqual({ ...rest, targetRepsMin: 5, startReps: 5 });
 });
+
+test('편집 창을 연 채 이전 순환으로 바꾸면 창을 닫아 보관한 루틴이 다시 섞이지 않는다', async () => {
+  await repo.registerPlan([{ name: '새', kind: 'workout', intensity: null, items: [] }], 'replace');
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<RoutinesScreen />);
+  fireEvent.click(await screen.findByRole('button', { name: '새 편집' }));
+  fireEvent.click(screen.getByText('보관한 루틴 (1)'));
+  fireEvent.click(screen.getByRole('button', { name: '이전 순환으로 바꾸기' }));
+  await waitFor(async () => expect(await names()).toEqual(['옛 루틴']));
+  expect(screen.queryByRole('button', { name: '루틴 저장' })).toBeNull();
+});
+
+test('바꾸기를 연 채 앞 운동을 빼면 다른 운동에 붙지 않고 닫힌다', async () => {
+  serve(answer());
+  await open(); await ask();
+  fireEvent.click(await screen.findByRole('button', { name: '1일째 박스 점프 바꾸기' }));
+  fireEvent.click(screen.getAllByRole('button', { name: '1일째 벤치프레스 빼기' })[0]);
+  expect(screen.queryByLabelText('운동 추가')).toBeNull();
+});

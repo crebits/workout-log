@@ -15,10 +15,15 @@ export interface ExerciseHint {
 const roundTo = (value: number, step: number) => Math.round(Math.round(value / step) * step * 1000) / 1000;
 
 /** 추천 루틴의 첫 기록에 채울 세트. 추천한 값이 없으면 없음 */
-function startSet(item: RoutineItem, ex: Exercise | undefined): WorkoutSet | undefined {
+function startSet(item: RoutineItem, ex: Exercise | undefined, lastSets: WorkoutSet[] | null): WorkoutSet | undefined {
   if (ex?.type === 'cardio') return item.targetDurationMin ? { isWarmup: false, durationSec: item.targetDurationMin * 60 } : undefined;
   if (!item.startReps) return undefined;
-  return { ...withCount(measureOf(ex), { isWarmup: false }, item.startReps), ...(ex?.type === 'weight' && item.startWeightKg ? { weightKg: item.startWeightKg } : {}) };
+  const m = measureOf(ex);
+  // 어림한 무게가 없으면 시작 횟수 이상 해 본 지난 무게만 쓴다. 더 적게 했던 무게는 무거울 수 있다
+  const done = lastSets?.find((s) => !s.isWarmup && (countOf(m, s) ?? 0) >= item.startReps!);
+  const load = ex?.type === 'weight' && item.startWeightKg ? { weightKg: item.startWeightKg }
+    : { ...(done?.weightKg !== undefined ? { weightKg: done.weightKg } : {}), ...(done?.addedWeightKg !== undefined ? { addedWeightKg: done.addedWeightKg } : {}) };
+  return { ...withCount(m, { isWarmup: false }, item.startReps), ...load };
 }
 
 export function buildPrefill(a: {
@@ -60,7 +65,7 @@ export function buildPrefill(a: {
     };
     hints[blockKey(at)] = hint;
     // 추천 루틴의 첫날: 다른 루틴에서 한 기록보다 추천한 값을 먼저 쓴다
-    const first = found?.sameSlot ? undefined : startSet(item, ex);
+    const first = found?.sameSlot ? undefined : startSet(item, ex, lastSets);
     if (!first && (!lastSets || lastSets.length === 0)) return { ...at, sets: fit([{ isWarmup: false }]) };
 
     const range: Range = { min: item.targetRepsMin, max: item.targetRepsMax };

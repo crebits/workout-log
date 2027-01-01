@@ -25,7 +25,9 @@ const MAX_EXERCISES = 300;
 /** 고른 조건, 운동 이름과 부위, 부위별 세트 수만 보낸다. 무게와 메모는 보내지 않는다 */
 export function buildSuggest(wish: Wish, all: Exercise[], entries: Entry[], today: ISODate): { request: SuggestRequest; sent: Exercise[] } {
   const live = all.filter((e) => !e.deletedAt);
-  const sent = live.slice(0, MAX_EXERCISES);
+  const last = new Map<string, string>();
+  for (const e of entries) for (const b of e.exercises) if ((last.get(b.exerciseId) ?? '') < e.date) last.set(b.exerciseId, e.date);
+  const sent = [...live].sort((a, b) => (last.get(b.id) ?? '').localeCompare(last.get(a.id) ?? '')).slice(0, MAX_EXERCISES);
   const known = (ms: string[]) => ms.filter((m) => (MUSCLES as readonly string[]).includes(m));
   return {
     sent,
@@ -39,7 +41,7 @@ export function toPlan(res: SuggestResponse, wish: Wish, sent: Exercise[], now: 
   const added = new Map(res.added.map((e): [number, { ex: Exercise; isNew: boolean }] => {
     const same = live.find((x) => nameKey(x.name) === nameKey(e.name));
     return [e.n, same ? { ex: same, isNew: false } : { isNew: true, ex: {
-      id: `new:${e.n}`, createdAt: 0, updatedAt: 0, name: e.name, type: e.type, ...(e.unit === 'seconds' ? { measure: 'seconds' as const } : {}),
+      id: `new:${nameKey(e.name)}`, createdAt: 0, updatedAt: 0, name: e.name, type: e.type, ...(e.unit === 'seconds' ? { measure: 'seconds' as const } : {}),
       incrementKg: DEFAULT_INCREMENT_KG, primaryMuscles: e.muscles, secondaryMuscles: [], note: '',
     } }];
   }));
