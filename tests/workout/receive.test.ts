@@ -97,3 +97,43 @@ test('운동에 적을 칸이 없는 값은 메모에 남긴다', () => {
   const d = mergeLog(undefined, L([X([{ weight_kg: 24, distance_km: 0.04 }]), X([{ reps: 50 }]), set60], '힘들었다'), [dumbbell, run, bench], opt);
   expect(d.memo).toBe('힘들었다\n덤벨 벤치프레스: 24kg 0.04km\n러닝: 50회');
 });
+describe('메트콘', () => {
+  const M = (...metcons: NonNullable<WorkoutLog['metcons']>): WorkoutLog => ({ ...L([]), metcons });
+  const amrap = { name: 'A1', type: 'amrap' as const, time_sec: 720, exercises: [{ name: '푸쉬업', reps: 10 }, { name: '풀업', amount_text: '3~5회' }] };
+  const push = ex({ name: '푸쉬업', type: 'bodyweight' });
+  test('라운드 수를 알면 라운드와 시간, 남은 횟수를 제 칸에 넣는다', () => {
+    const d = mergeLog(undefined, M({ ...amrap, rounds: 3, extra_reps: 5 }), [push, pull], opt);
+    expect(d.sessions).toEqual([{ id: expect.any(String), kind: 'metcon', mode: 'rounds', rounds: 3, result: { durationSec: 720, extraReps: 5 } }]);
+    expect(d.exercises.map((b) => b.sets)).toEqual([Array(3).fill({ isWarmup: false, reps: 10 }), Array(3).fill({ isWarmup: false })]);
+    expect(d.memo).toBe('메트콘 A1 · 12분 AMRAP · 풀업 3~5회');
+  });
+  test('라운드 수를 모르면 구성만 한 번 적는다', () => {
+    const d = mergeLog(undefined, M(amrap), [push, pull], opt);
+    expect(d.sessions).toMatchObject([{ kind: 'metcon', mode: 'sets', result: { durationSec: 720 } }]);
+    expect(d.sessions![0].rounds).toBeUndefined();
+    expect(d.exercises.map((b) => b.sets.length)).toEqual([1, 1]);
+  });
+  test('21-15-9는 공통 횟수로 적는다', () => {
+    const r = [21, 15, 9];
+    const d = mergeLog(undefined, M({ name: '', type: 'for_time', time_sec: 500, rounds: 3, exercises: [{ name: 'a', weight_kg: 40, reps_by_round: r }, { name: 'b', reps_by_round: r }] }), [bench, pull], opt);
+    expect(d.sessions).toMatchObject([{ mode: 'rounds', rounds: 3, reps: r }]);
+    expect(d.exercises[0].sets).toEqual([w(40, 21), w(40, 15), w(40, 9)]);
+  });
+  test('메트콘이 둘이면 세션도 둘이고, 앞의 운동과 섞이지 않는다', () => {
+    const d = mergeLog(undefined, { ...L([set60]), metcons: [{ ...amrap, rounds: 2 }, { ...amrap, name: 'A2' }] }, [bench, push, pull, push, pull], opt);
+    expect(d.sessions?.map((s) => [s.kind, s.mode])).toEqual([['general', 'sets'], ['metcon', 'rounds'], ['metcon', 'sets']]);
+    expect(d.exercises).toHaveLength(5);
+  });
+  test('한 라운드에 같은 운동이 두 번이면 세트별로 적고 라운드 수는 메모에 남긴다', () => {
+    const d = mergeLog(undefined, M({ name: '', rounds: 2, exercises: [{ name: 'a', distance_km: 0.4 }, { name: 'b', reps: 10 }, { name: 'a', distance_km: 0.2 }] }), [run, push, run], opt);
+    expect(d.sessions).toMatchObject([{ mode: 'sets' }]);
+    expect(d.exercises.find((b) => b.exerciseId === run.id)!.sets.map((s) => s.distanceKm)).toEqual([0.4, 0.4, 0.2, 0.2]);
+    expect(d.memo).toBe('메트콘 2라운드');
+  });
+  test('미리 채우기만 한 메트콘은 받은 것으로 바꾼다', () => {
+    const sets = [{ isWarmup: false, reps: 8 }];
+    const d = mergeLog(D({ sessions: [{ id: 'm', kind: 'metcon', mode: 'rounds', rounds: 1 }], exercises: [{ ...block(push.id, sets), sessionId: 'm' }] }), M({ ...amrap, rounds: 1 }), [push, pull], { ...opt, prefilled: { [`m:${push.id}`]: JSON.stringify(sets) } });
+    expect(d.sessions).toMatchObject([{ kind: 'metcon', result: { durationSec: 720 } }]);
+    expect(d.exercises).toHaveLength(2);
+  });
+});

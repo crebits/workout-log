@@ -34,3 +34,22 @@ test('묶음 번호를 읽는다', () => {
   expect(clean({ exercises: [{ ...bench, section: 'superset', group: 2 }] })).toMatchObject({ exercises: [{ group: 2 }] });
   expect(clean({ exercises: [{ ...bench, group: 'a' }] })).toMatch(/group/);
 });
+const amrap = { name: 'A1', type: 'amrap', time_sec: 720, exercises: [{ name: '링푸쉬업', reps: 10 }, { name: '풀업', amount_text: '3~5회' }] };
+test('메트콘만 있어도 읽고, 라운드 수를 모르면 비워 둔다', () => {
+  const log = cleanLog({ metcons: [amrap] }, today);
+  expect(log).toEqual({ date: today, memo: '', exercises: [], metcons: [amrap] });
+  expect(cleanLog(log, today)).toEqual(log);
+});
+test('라운드별 횟수로 라운드 수를 안다', () => {
+  const m = (p: object = {}) => cleanLog({ metcons: [{ type: 'for_time', time_sec: 500, exercises: [{ name: '쓰러스터', weight_kg: 40, reps_by_round: [21, 15, 9] }], ...p }] }, today);
+  expect(m()).toMatchObject({ metcons: [{ rounds: 3 }] });
+  expect(m({ rounds: 4 })).toMatch(/reps_by_round/);
+  expect(m({ rounds: 51 })).toMatch(/rounds/);
+  expect(m({ type: 'tabata' })).toMatch(/type/);
+  expect(m({ exercises: [] })).toMatch(/exercises/);
+  expect(m({ exercises: [{ name: '버피' }] })).toMatch(/버피.*reps/);
+});
+test('메트콘 이름에 붙은 "메트콘"은 뗀다', () => {
+  for (const name of ['B2 메트콘', '메트콘 B2']) expect(cleanLog({ metcons: [{ ...amrap, name }] }, today)).toMatchObject({ metcons: [{ name: 'B2' }] });
+  expect(cleanLog({ metcons: [{ ...amrap, name: '메트콘' }] }, today)).toMatchObject({ metcons: [{ name: '' }] });
+});

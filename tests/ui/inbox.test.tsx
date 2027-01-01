@@ -136,3 +136,12 @@ test('펼쳐 둔 동안은 앱이 새 버전으로 바뀌지 않게 알린다', 
   fireEvent.click(within(await screen.findByRole('group', { name: /받은 기록/ })).getByRole('button', { name: '등록' }));
   await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false));
 });
+test('메트콘 구성을 보여주고 등록한다', async () => {
+  await make('푸쉬업'); await make('풀업');
+  items = [{ id: 'a', at: 1, log: { date: '2027-01-01', memo: '', exercises: [], metcons: [{ name: 'A1', type: 'amrap', time_sec: 720, exercises: [{ name: '푸쉬업', reps: 10 }, { name: '풀업', amount_text: '3~5회' }] }] } }];
+  const card = await open();
+  expect(within(card).getByText(/메트콘 A1 · 12분 AMRAP · 라운드 수 모름/)).toBeInTheDocument();
+  expect(within(card).getByText('3~5회')).toBeInTheDocument();
+  fireEvent.click(within(card).getByRole('button', { name: '등록' }));
+  await waitFor(async () => expect((await repo.getEntry('2027-01-01'))?.sessions).toMatchObject([{ kind: 'metcon', result: { durationSec: 720 } }]));
+});
