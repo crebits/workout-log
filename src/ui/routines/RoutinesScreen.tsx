@@ -4,7 +4,10 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy, s
 import { CSS } from '@dnd-kit/utilities';
 import { live, repo } from '../../data/repo';
 import type { Routine } from '../../types';
+import { Archived } from './Archived';
 import { RoutineEditor } from './RoutineEditor';
+import { Suggest } from './Suggest';
+import { activeRoutines } from '../../workout/status';
 import { routineTitle } from '../../workout/routineTitle';
 
 
@@ -27,7 +30,10 @@ function Row(p: { r: Routine; index: number; count: number; onMove(dir: -1 | 1):
 }
 
 export function RoutinesScreen() {
-  const routines = live.routines();
+  const all = live.routines({ includeDeleted: true });
+  const routines = useMemo(() => all && activeRoutines(all), [all]);
+  const link = live.aiLink();
+  const [suggesting, setSuggesting] = useState(false);
   const exercisesQ = live.exercises({ includeDeleted: true });
   const exercises = useMemo(() => new Map((exercisesQ ?? []).map((e) => [e.id, e])), [exercisesQ]);
   const [editing, setEditing] = useState<Routine | 'new' | null>(null);
@@ -51,6 +57,7 @@ export function RoutinesScreen() {
     if (window.confirm(`"${routineTitle(r)}"을(를) 루틴 목록에서 뺄까요? 지난 기록은 그대로 남아요.`)) void repo.deleteRoutine(r.id);
   };
 
+  if (suggesting && link) return <section className="screen routines"><h2>루틴</h2><Suggest link={link} onClose={() => setSuggesting(false)} /></section>;
   return (
     <section className="screen routines">
       <h2>루틴</h2>
@@ -71,7 +78,9 @@ export function RoutinesScreen() {
       {routines && <div className="row">
         <button className="chip" onClick={() => setEditing('new')}>+ 루틴</button>
         <button className="chip" onClick={() => void repo.saveRoutine({ name: '휴식', kind: 'rest', intensity: null, order: nextOrder, items: [] })}>+ 휴식</button>
+        {link && <button className="chip" onClick={() => { setEditing(null); setSuggesting(true); }}>AI 추천</button>}
       </div>}
+      {all && <Archived routines={all} />}
     </section>
   );
 }

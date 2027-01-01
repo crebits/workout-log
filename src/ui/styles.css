@@ -177,3 +177,11 @@ textarea { width: 100%; resize: vertical; }
 .hint.warn { color: var(--warn); }
 .speech-result { margin-top: 6px; display: grid; gap: 6px; }
 .speech-result p { margin: 0; }
+.suggest-plan { display: grid; gap: 10px; }
+.suggest-plan ul.small { margin: 0; padding-left: 1.2em; }
+.archived { margin-top: 16px; }
+.archived summary { color: var(--muted); font-size: .9rem; padding: 6px 0; }
+.archived .panel { margin-top: 8px; }
+.plan-session { display: grid; gap: 4px; }
+.suggest-plan .panel input { flex: none; padding: 8px 4px; text-align: center; }
+.suggest-plan .panel .picker input { flex: 1; padding: 8px 10px; text-align: left; }
