@@ -19,7 +19,7 @@ export interface AppStatus {
 export const STALL_SIGNAL_MIN = 3;
 
 export function activeRoutines(routines: Routine[]): Routine[] {
-  return routines.filter((r) => !r.deletedAt).sort((a, b) => a.order - b.order);
+  return routines.filter((r) => !r.deletedAt && !r.archivedAt).sort((a, b) => a.order - b.order);
 }
 
 /**

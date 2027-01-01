@@ -7,6 +7,11 @@ export const MODELS: Record<string, ModelSpec> = {
   llama: { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', json: 'schema', maxTokens: 2000 },
 };
 
+/** 루틴 추천. 하루 여섯 개 안팎의 운동을 여덟 날까지 적어 답이 길다 */
+export const SUGGEST_MODEL: ModelSpec = { ...MODELS.gemma, maxTokens: 6000 };
+/** 다시 추천받으면 다른 안이 나오게 0보다 크게 둔다 */
+export const SUGGEST_TEMPERATURE = 0.3;
+
 /** "workers-ai:<모델 id>, …"을 부르는 순서대로. 모르는 모델이 있으면 배포 뒤 바로 드러나게 오류를 낸다 */
 export function modelsFrom(list: string): ModelSpec[] {
   return list.split(',').map((x) => {

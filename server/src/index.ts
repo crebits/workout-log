@@ -1,6 +1,8 @@
 import { checkParse, checkRequest, PARSE_SCHEMA, type ParseRequest, type ParseResponse } from '../../src/ai/contract';
 import { checkListen, MAX_AUDIO } from '../../src/ai/listen';
+import { checkSuggestRequest } from '../../src/ai/suggest';
 import { listen } from './listen';
+import { suggestOnce } from './suggest';
 import { AiError, complete, type AiErrorKind, type AiRunner, type ModelSpec } from './model';
 import { modelsFrom } from './models';
 import { parsePrompt } from './parsePrompt';
@@ -10,6 +12,8 @@ export interface Env { AI: AiRunner; /** wrangler secret put ACCESS_KEY */ ACCES
 const ORIGINS = ['https://crebits.github.io', 'http://localhost:5173', 'http://localhost:4173'];
 const MIN_KEY = 32;
 const MAX_BYTES = 64 * 1024;
+/** 운동 300개와 앞선 추천안까지 */
+const MAX_SUGGEST_BYTES = 256 * 1024;
 const MAX_LISTEN_BYTES = MAX_AUDIO + 8 * 1024;
 /** 앱은 12초를 기다린다 */
 const TOTAL_MS = 11_000;
@@ -60,14 +64,14 @@ function parse(req: ParseRequest, models: ModelSpec[], ai: AiRunner): Promise<Pa
 
 async function answer(req: Request, env: Env): Promise<object | Fail> {
   const at = `${req.method} ${new URL(req.url).pathname}`;
-  if (at !== 'GET /v1/check' && at !== 'POST /v1/parse' && at !== 'POST /v1/listen') return 'path';
+  if (at !== 'GET /v1/check' && at !== 'POST /v1/parse' && at !== 'POST /v1/listen' && at !== 'POST /v1/suggest') return 'path';
   if (!env.ACCESS_KEY || env.ACCESS_KEY.length < MIN_KEY) return 'config';
   if (!(await sameKey(req.headers.get('Authorization') ?? '', `Bearer ${env.ACCESS_KEY}`))) return 'key';
   let models: ModelSpec[];
   try { models = modelsFrom(env.PARSE_MODELS); } catch { return 'config'; }
   if (at === 'GET /v1/check') return { ok: true };
 
-  const max = at === 'POST /v1/listen' ? MAX_LISTEN_BYTES : MAX_BYTES;
+  const max = at === 'POST /v1/listen' ? MAX_LISTEN_BYTES : at === 'POST /v1/suggest' ? MAX_SUGGEST_BYTES : MAX_BYTES;
   if (Number(req.headers.get('Content-Length') ?? 0) > max) return 'size';
   const raw = await req.arrayBuffer();
   if (raw.byteLength > max) return 'size';
@@ -80,6 +84,14 @@ async function answer(req: Request, env: Env): Promise<object | Fail> {
     const heard = await listen(said, env.AI);
     log('listen', Date.now() - from, typeof heard === 'string' ? heard : 'ok');
     return typeof heard === 'string' ? (heard === 'limit' ? 'limit' : 'ai') : heard;
+  }
+  if (at === 'POST /v1/suggest') {
+    const want = checkSuggestRequest(body);
+    if (!want) return 'request';
+    const from = Date.now();
+    const got = await suggestOnce(want, env.AI);
+    log('suggest', Date.now() - from, typeof got === 'string' ? got : 'ok');
+    return typeof got === 'string' ? (got === 'limit' ? 'limit' : 'ai') : got;
   }
   const ask = checkRequest(body);
   return ask ? parse(ask, models, env.AI) : 'request';

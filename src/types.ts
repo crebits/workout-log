@@ -51,6 +51,14 @@ export interface RoutineItem {
   order: number;
   targetRepsMin: number;
   targetRepsMax: number;
+  /** 목표 본 세트 수. 없으면 지난번 세트 수를 따른다 */
+  targetSets?: number;
+  /** 아래 셋은 이 루틴의 이 자리에서 한 기록이 아직 없을 때만 미리 채운다 (추천 루틴의 첫날) */
+  startWeightKg?: number;
+  /** 횟수. 시간으로 세는 운동은 초 */
+  startReps?: number;
+  /** 유산소 목표 시간(분) */
+  targetDurationMin?: number;
 }
 
 export interface Routine extends BaseRecord {
@@ -60,6 +68,8 @@ export interface Routine extends BaseRecord {
   order: number;
   items: RoutineItem[];
   sessions?: Session[];
+  /** 보관한 시각. 있으면 순환에서 빠지지만 기록의 이름은 남는다. 함께 보관한 루틴은 값이 같다 */
+  archivedAt?: number;
 }
 
 export interface WorkoutSet {

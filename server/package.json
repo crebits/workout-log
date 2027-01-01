@@ -5,6 +5,7 @@
   "scripts": {
     "deploy": "wrangler deploy",
     "eval": "tsx eval/run.ts",
+    "eval:suggest": "tsx eval/suggest.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

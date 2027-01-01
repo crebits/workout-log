@@ -7,7 +7,7 @@ import { AddSession, SessionHead, SessionSelect, sessionTitle } from '../entry/S
 import { ExercisePicker } from '../exercise/ExercisePicker';
 import { routineTitle } from '../../workout/routineTitle';
 
-type Draft = { exerciseId: string; sessionId?: string; ownReps?: boolean; order: number; min: string; max: string };
+type Draft = { exerciseId: string; sessionId?: string; ownReps?: boolean; order: number; min: string; max: string; sets: string; /** 저장된 값. 화면에 없는 항목을 잃지 않게 둔다 */ from?: RoutineItem };
 
 export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercises: Map<string, Exercise>; onDone(): void }) {
   const r = p.routine;
@@ -15,7 +15,7 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
   const [intensity, setIntensity] = useState<'heavy' | 'light' | ''>(r?.intensity ?? '');
   const [start] = useState(() => wrap(r?.sessions, [...(r?.items ?? [])].sort((a, b) => a.order - b.order)));
   const [items, setItems] = useState<Draft[]>(
-    start.items.map((i) => ({ exerciseId: i.exerciseId, sessionId: i.sessionId, ownReps: i.ownReps, order: i.order, min: String(i.targetRepsMin), max: String(i.targetRepsMax) })),
+    start.items.map((i) => ({ exerciseId: i.exerciseId, sessionId: i.sessionId, ownReps: i.ownReps, order: i.order, min: String(i.targetRepsMin), max: String(i.targetRepsMax), sets: i.targetSets ? String(i.targetSets) : '', from: i })),
   );
   const [sessions, setSessions] = useState<Session[]>(start.sessions);
   const roundsFrom = useRef<Session['reps']>(undefined);
@@ -37,7 +37,7 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
     if (count && !window.confirm(`${sessionTitle(sessions, s.id)} 세션과 안에 있는 운동 ${count}개를 함께 뺄까요?`)) return;
     changeSessions(sessions.filter((x) => x.id !== s.id), (d) => d.sessionId !== s.id);
   };
-  const setField = (i: number, f: 'min' | 'max', v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [f]: v } : x)));
+  const setField = (i: number, f: 'min' | 'max' | 'sets', v: string) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [f]: v } : x)));
 
   const save = async () => {
     if (!name.trim()) return setError('루틴 이름을 입력해 주세요');
@@ -52,7 +52,13 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
       if (min === undefined || max === undefined || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || min > max) {
         return setError(`${p.exercises.get(it.exerciseId)?.name ?? '운동'}: 목표 횟수 범위를 확인해 주세요 (최소 ≤ 최대)`);
       }
-      parsed.push({ exerciseId: it.exerciseId, ...at, order, targetRepsMin: min, targetRepsMax: max });
+      const sets = parseNum(it.sets);
+      if (it.sets.trim() && !(sets && Number.isInteger(sets) && sets <= 20)) return setError(`${p.exercises.get(it.exerciseId)?.name ?? '운동'}: 세트 수를 확인해 주세요 (1~20, 비워도 돼요)`);
+      // 목표 횟수를 바꾸면 그 횟수에 맞춰 어림한 시작 무게는 맞지 않는다
+      const { startReps, startWeightKg, targetDurationMin } = it.from ?? {};
+      const same = it.from?.targetRepsMin === min;
+      const start = { ...(targetDurationMin ? { targetDurationMin } : {}), ...(startReps ? { startReps: same ? startReps : min } : {}), ...(startWeightKg && same ? { startWeightKg } : {}) };
+      parsed.push({ exerciseId: it.exerciseId, ...at, order, targetRepsMin: min, targetRepsMax: max, ...(sets ? { targetSets: sets } : {}), ...start });
     }
     await repo.saveRoutine({ ...(r ?? { kind: 'workout' as const, order: p.nextOrder }), name: name.trim(), intensity: intensity || null, ...unwrap(sessions, parsed) });
     p.onDone();
@@ -95,6 +101,10 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
                       ~
                       <input aria-label={`${n} 목표 최대`} inputMode="numeric" value={it.max} style={{ width: '3em' }} onChange={(e) => setField(i, 'max', e.target.value)} />
                       <span className="muted">{p.exercises.get(it.exerciseId)?.measure === 'seconds' ? 's' : '회'}</span>
+                      {g.mode === 'sets' && p.exercises.get(it.exerciseId)?.type !== 'cardio' && (<>
+                        <input aria-label={`${n} 세트 수`} inputMode="numeric" placeholder="지난번" value={it.sets} style={{ width: '4em' }} onChange={(e) => setField(i, 'sets', e.target.value)} />
+                        <span className="muted">세트</span>
+                      </>)}
                     </>)}
                     {g.reps && countsReps(p.exercises.get(it.exerciseId)) && (
                       <label className="field small"><input type="checkbox" aria-label={`${n} 횟수 따로`} checked={!!it.ownReps}
@@ -109,7 +119,7 @@ export function RoutineEditor(p: { routine?: Routine; nextOrder: number; exercis
                 );
               })}
             </ul>
-            <ExercisePicker onPick={(ex) => { if (!has(ex.id, g.id)) setItems((xs) => arrange(sessions, [...xs, { exerciseId: ex.id, sessionId: g.id, order: xs.length, min: '8', max: '10' }])); }} />
+            <ExercisePicker onPick={(ex) => { if (!has(ex.id, g.id)) setItems((xs) => arrange(sessions, [...xs, { exerciseId: ex.id, sessionId: g.id, order: xs.length, min: '8', max: '10', sets: '' }])); }} />
           </section>
         );
       })}
