@@ -54,9 +54,10 @@ export async function mcp(req: Request, raw: string, today: string, add: (log: W
   }
   const ok = (result: object) => Response.json({ jsonrpc: '2.0', id, result: modern ? { resultType: 'complete', ...result } : result });
 
-  if (method === 'tools/list') return ok({ tools: [TOOL] });
+  const keep = modern ? { ttlMs: 3_600_000, cacheScope: 'private' } : {};
+  if (method === 'tools/list') return ok({ tools: [TOOL], ...keep });
   if (method === 'tools/call') return params.name === TOOL.name ? ok(await logWorkout(params.arguments, today, add)) : fail(modern ? 400 : 200, -32602, 'Unknown tool');
-  if (method === 'server/discover') return ok({ resultType: 'complete', supportedVersions: SUPPORTED, capabilities: { tools: {} }, instructions: ABOUT, _meta: { 'io.modelcontextprotocol/serverInfo': INFO } });
+  if (method === 'server/discover') return ok({ resultType: 'complete', ...keep, supportedVersions: SUPPORTED, capabilities: { tools: {} }, instructions: ABOUT, _meta: { 'io.modelcontextprotocol/serverInfo': INFO } });
   if (method === 'ping') return ok({});
   if (method === 'initialize' && !modern) {
     const want = params.protocolVersion;

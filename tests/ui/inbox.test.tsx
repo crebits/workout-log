@@ -82,3 +82,57 @@ test('설정에 Claude에 넣을 주소가 보인다', async () => {
   render(<SettingsScreen />);
   expect(await screen.findByText('https://a.workers.dev/mcp')).toBeInTheDocument();
 });
+const day = (date: string, routineId: string | null, exerciseId: string) => repo.saveEntry({ date, routineId, isDeload: false, memo: '', exercises: [{ exerciseId, order: 0, sets: [{ isWarmup: false, weightKg: 50, reps: 5 }] }] });
+const plan = (name: string, exerciseId: string, order = 0) => repo.saveRoutine({ name, kind: 'workout', intensity: null, order, items: [{ exerciseId, order: 0, targetRepsMin: 8, targetRepsMax: 10 }] });
+test('이미 적힌 날의 루틴은 보관했거나 없어도 그대로 둔다', async () => {
+  const bench = await make('벤치프레스');
+  const old = await plan('옛 루틴', bench.id); await repo.saveRoutine({ ...old, archivedAt: 5 }); await plan('새 루틴', bench.id);
+  await day('2027-01-01', old.id, bench.id); await day('2026-12-31', null, bench.id);
+  items = [rec('a', '벤치프레스'), rec('b', '벤치프레스', { date: '2026-12-31' })];
+  show(); fireEvent.click(await screen.findByRole('button', { name: /받은 기록 2건/ }));
+  for (const date of ['2027-01-01', '2026-12-31']) {
+    const card = await screen.findByRole('group', { name: `받은 기록 ${date}` });
+    if (date === '2027-01-01') expect(within(card).getByRole('option', { name: '옛 루틴', selected: true })).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: '등록' }));
+    await waitFor(async () => expect((await repo.getEntry(date))?.exercises[0].sets).toHaveLength(2));
+  }
+  expect((await repo.getEntry('2027-01-01'))?.routineId).toBe(old.id);
+  expect((await repo.getEntry('2026-12-31'))?.routineId).toBeNull();
+});
+test('날짜를 바꾸면 고른 루틴을 다시 정한다', async () => {
+  const bench = await make('벤치프레스'); const a = await plan('A', bench.id); const b = await plan('B', bench.id, 1);
+  await day('2026-12-30', b.id, bench.id); items = [rec('a', '벤치프레스')];
+  const card = await open();
+  fireEvent.change(within(card).getByLabelText('루틴'), { target: { value: a.id } });
+  fireEvent.change(within(card).getByLabelText('날짜'), { target: { value: '2026-12-30' } });
+  expect(within(card).getByLabelText('루틴')).toHaveValue(b.id);
+});
+test('똑같은 이름을 다른 운동으로 바꾼 것은 기억하지 않는다', async () => {
+  await make('벤치프레스'); const db2 = await make('덤벨 벤치프레스'); items = [rec('a', '벤치프레스')];
+  const card = await open();
+  fireEvent.click(within(card).getByRole('button', { name: '벤치프레스 바꾸기' }));
+  fireEvent.change(within(card).getByLabelText('운동 추가'), { target: { value: '덤벨' } });
+  fireEvent.click(await within(card).findByRole('option', { name: '덤벨 벤치프레스' }));
+  fireEvent.click(within(card).getByRole('button', { name: '등록' }));
+  await waitFor(async () => expect((await repo.getEntry('2027-01-01'))?.exercises[0].exerciseId).toBe(db2.id));
+  expect(await repo.getAliases()).toEqual({});
+});
+test('적을 칸이 없는 값은 메모로 간다고 알린다', async () => {
+  await make('케틀벨 캐리'); items = [rec('a', '케틀벨 캐리', { exercises: [{ name: '케틀벨 캐리', section: 'general', sets: [{ weight_kg: 24, distance_km: 0.04 }] }] })];
+  expect(within(await open()).getByText(/메모에 적어/)).toBeInTheDocument();
+});
+test('지우지 못하면 알린다', async () => {
+  await make('벤치프레스'); items = [rec('a', '벤치프레스')];
+  vi.spyOn(window, 'confirm').mockReturnValue(true); vi.spyOn(repo, 'receive').mockRejectedValue(new Error('저장 공간'));
+  const card = await open();
+  fireEvent.click(within(card).getByRole('button', { name: '지우기' }));
+  expect(await within(card).findByRole('alert')).toBeInTheDocument();
+});
+test('펼쳐 둔 동안은 앱이 새 버전으로 바뀌지 않게 알린다', async () => {
+  await make('벤치프레스'); items = [rec('a', '벤치프레스')]; const busy = vi.fn();
+  render(<CalendarScreen today="2027-01-02" onOpenDate={() => {}} onBusy={busy} />);
+  fireEvent.click(await screen.findByRole('button', { name: /받은 기록 1건/ }));
+  await waitFor(() => expect(busy).toHaveBeenLastCalledWith(true));
+  fireEvent.click(within(await screen.findByRole('group', { name: /받은 기록/ })).getByRole('button', { name: '등록' }));
+  await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false));
+});

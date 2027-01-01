@@ -10,7 +10,7 @@ import { routineTitle } from '../../workout/routineTitle';
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
-export function CalendarScreen({ onOpenDate, today = todayISO() }: { onOpenDate(date: ISODate): void; today?: ISODate }) {
+export function CalendarScreen({ onOpenDate, today = todayISO(), onBusy }: { onOpenDate(date: ISODate): void; today?: ISODate; /** 받은 기록을 고치는 중인지 */ onBusy?(busy: boolean): void }) {
   const [month, setMonth] = useState(() => startOfMonthISO(today));
   const routines = live.routines({ includeDeleted: true });
   const entries = live.entries();
@@ -39,7 +39,7 @@ export function CalendarScreen({ onOpenDate, today = todayISO() }: { onOpenDate(
         <Banners status={status} routines={routines} todayLogged={todayLogged} settings={settings}
           hasEntries={entries.length > 0} today={toLocalDate(today)} />
       )}
-      <Inbox today={today} />
+      <Inbox today={today} onBusy={onBusy} />
       <header className="month-bar">
         <button aria-label="이전 달" onClick={() => setMonth((m) => addMonthsISO(m, -1))}>‹</button>
         <h2>{monthTitle(month)}</h2>

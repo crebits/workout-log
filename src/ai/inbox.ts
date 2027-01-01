@@ -3,7 +3,7 @@ import { SESSION_KINDS } from '../workout/sessions';
 
 /** Claude가 MCP로 보내는 기록. 서버와 앱이 같은 모양을 쓴다 */
 export interface LogSet { weight_kg?: number; reps?: number; duration_sec?: number; distance_km?: number; warmup?: true }
-export interface LogExercise { name: string; section: SessionKind; sets: LogSet[] }
+export interface LogExercise { name: string; section: SessionKind; /** 같은 종류가 이어질 때 묶음을 나누는 번호 */ group?: number; sets: LogSet[] }
 export interface WorkoutLog { date: ISODate; memo: string; exercises: LogExercise[] }
 export interface InboxItem { id: string; at: number; log: WorkoutLog }
 
@@ -20,7 +20,7 @@ export const LOG_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['exercises'],
   properties: {
     date: { type: 'string', description: '운동한 날짜 YYYY-MM-DD. 오늘이면 생략한다. 사용자가 어제나 요일로 말하면 날짜로 바꾼다' },
-    memo: { type: 'string', maxLength: MAX.memo, description: '컨디션, 메트콘 기록처럼 세트로 적을 수 없는 내용. 사용자가 말한 것만' },
+    memo: { type: 'string', maxLength: MAX.memo, description: '컨디션, 메트콘 기록처럼 세트로 적을 수 없는 내용. 사용자가 말한 것만. 세트로 적은 내용은 되풀이하지 않는다' },
     exercises: {
       type: 'array', minItems: 1, maxItems: MAX.exercises, description: '한 순서대로. 운동마다 하나',
       items: {
@@ -28,6 +28,7 @@ export const LOG_SCHEMA = {
         properties: {
           name: { type: 'string', maxLength: MAX.name, description: '운동 이름. 한국어로, 줄이지 않고 적는다. 예: 벤치프레스' },
           section: { type: 'string', enum: SESSION_KINDS, description: '사용자가 서킷·슈퍼세트·메트콘처럼 묶어서 했다고 말했을 때만. 아니면 생략한다' },
+          group: { type: 'integer', minimum: 1, maximum: MAX.exercises, description: '같은 종류의 묶음이 여러 개일 때 묶음마다 다른 번호. 예: 슈퍼세트 둘이면 1, 1, 2, 2' },
           sets: {
             type: 'array', minItems: 1, maxItems: MAX.sets, description: '한 세트에 하나. 3세트면 3개, 5라운드면 운동마다 5개',
             items: {
@@ -83,8 +84,10 @@ export function cleanLog(x: unknown, today: ISODate): WorkoutLog | string {
         const name = text(e.name, MAX.name, `exercises[${i}].name`) || bad(`exercises[${i}].name: 운동 이름이 있어야 합니다`);
         const section = (e.section ?? 'general') as SessionKind;
         if (!SESSION_KINDS.includes(section)) return bad(`${name} section: ${SESSION_KINDS.join(', ')} 중 하나여야 합니다`);
+        const group = e.group ?? undefined;
+        if (group !== undefined && !(Number.isInteger(group) && (group as number) >= 1 && (group as number) <= MAX.exercises)) return bad(`${name} group: 1~${MAX.exercises} 사이의 정수여야 합니다`);
         if (!Array.isArray(e.sets) || !e.sets.length || e.sets.length > MAX.sets) return bad(`${name} sets: 1~${MAX.sets}개여야 합니다`);
-        return { name, section, sets: e.sets.map((s: unknown, k) => readSet(s, `${name} sets[${k}]`)) };
+        return { name, section, ...(group !== undefined ? { group: group as number } : {}), sets: e.sets.map((s: unknown, k) => readSet(s, `${name} sets[${k}]`)) };
       }),
     };
   } catch (e) {

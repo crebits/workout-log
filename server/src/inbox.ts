@@ -18,9 +18,10 @@ export class Inbox {
 
   async fetch(req: Request): Promise<Response> {
     const { storage } = this.state;
+    // 내용을 먼저 읽는다. 목록을 본 뒤에 기다리면 그 사이 다른 요청이 끼어들어 겹침과 개수를 잘못 본다
+    const body = req.method === 'GET' ? null : await req.json() as { add?: WorkoutLog; done?: string[] };
     const all = await this.items();
-    if (req.method === 'GET') return Response.json({ items: all.map(([, i]) => i) });
-    const body = await req.json() as { add?: WorkoutLog; done?: string[] };
+    if (!body) return Response.json({ items: all.map(([, i]) => i) });
     if (body.done) {
       const keys = all.filter(([, i]) => body.done!.includes(i.id)).map(([k]) => k);
       if (keys.length) await storage.delete(keys);

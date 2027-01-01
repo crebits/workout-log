@@ -126,3 +126,22 @@ test('잘못된 요청', async () => {
   expect((await send(env, '', { method: 'DELETE' })).status).toBe(405);
   expect((await send(env, 'a'.repeat(70_000))).status).toBe(413);
 });
+test('내용이 늦게 도착한 요청도 그 사이 온 같은 기록과 견준다', async () => {
+  const { box, map } = setup();
+  let arrive = () => {};
+  const wait = new Promise<void>((r) => { arrive = r; });
+  const body = { add: { date: '2026-12-31', memo: '', exercises: [] } };
+  const slow = box.fetch({ method: 'POST', json: async () => { await wait; return body; } } as unknown as Request);
+  await new Promise((r) => setTimeout(r, 5));
+  await box.fetch(new Request('https://inbox/', { method: 'POST', body: JSON.stringify(body) }));
+  arrive();
+  expect(await (await slow).json()).toEqual({ added: 'same' });
+  expect(map.size).toBe(1);
+});
+test('새 규격의 목록 답에는 얼마나 기억할지 적는다', async () => {
+  const { env } = setup();
+  for (const method of ['tools/list', 'server/discover']) {
+    const r = await send(env, rpc(method, { _meta: { 'io.modelcontextprotocol/protocolVersion': NEW } }), { headers: { 'MCP-Protocol-Version': NEW, 'Mcp-Method': method } });
+    expect(await r.json()).toMatchObject({ result: { ttlMs: expect.any(Number), cacheScope: 'private' } });
+  }
+});

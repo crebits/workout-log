@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { InboxItem } from '../../ai/inbox';
 import { live, repo } from '../../data/repo';
 import { dayTitle } from '../../lib/date';
 import type { Exercise, ISODate } from '../../types';
-import { alreadyIn, guessRoutine, matchName, mergeLog, toSets } from '../../workout/receive';
+import { alreadyIn, guessRoutine, matchName, mergeLog, misfit, sameName, toSets } from '../../workout/receive';
 import { routineTitle } from '../../workout/routineTitle';
 import { SESSION_LABEL } from '../../workout/sessions';
 import { activeRoutines, computeStatus } from '../../workout/status';
@@ -12,9 +12,11 @@ import { ExercisePicker } from '../exercise/ExercisePicker';
 import { useInbox } from './useInbox';
 
 /** Claude가 보낸 기록을 확인하고 일지에 넣는다 */
-export function Inbox({ today }: { today: ISODate }) {
+export function Inbox({ today, onBusy }: { today: ISODate; /** 펼쳐서 고치는 중인지 */ onBusy?(busy: boolean): void }) {
   const { items, finish } = useInbox();
   const [open, setOpen] = useState(false);
+  const busy = open && items.length > 0;
+  useEffect(() => { onBusy?.(busy); return () => onBusy?.(false); }, [busy, onBusy]);
   if (!items.length) return null;
   return (
     <div className="inbox">
@@ -25,7 +27,7 @@ export function Inbox({ today }: { today: ISODate }) {
 }
 
 function Received({ item, today, onDone }: { item: InboxItem; today: ISODate; onDone(): void }) {
-  const exercises = live.exercises(); const routines = live.routines(); const entries = live.entries(); const settings = live.settings(); const aliases = live.aliases();
+  const exercises = live.exercises(); const routines = live.routines({ includeDeleted: true }); const entries = live.entries(); const settings = live.settings(); const aliases = live.aliases();
   const [date, setDate] = useState(item.log.date);
   const [chosen, setChosen] = useState<Record<number, Exercise>>({});
   const [routine, setRoutine] = useState<string | null | undefined>(undefined);
@@ -48,15 +50,18 @@ function Received({ item, today, onDone }: { item: InboxItem; today: ISODate; on
   const ready = picks.every((e) => e !== undefined) && date !== '' && date <= today;
   const entry = entries.find((e) => e.date === date);
   const workouts = activeRoutines(routines).filter((r) => r.kind === 'workout');
-  const kept = entry && workouts.find((r) => r.id === entry.routineId);
-  const routineId = routine !== undefined ? routine : kept?.id ?? guessRoutine(routines, picks.filter((e) => e !== undefined), status?.nextRoutineId ?? null);
+  // 이미 운동을 적은 날은 그날 루틴을 그대로 둔다. 보관했거나 지운 루틴이어도 마찬가지다
+  const logged = entry && (entry.exercises.length > 0 || !!entry.sessions?.length) && routines.find((r) => r.id === entry.routineId)?.kind !== 'rest' ? entry : undefined;
+  const past = logged && routines.find((r) => r.id === logged.routineId && !workouts.includes(r));
+  const routineId = routine !== undefined ? routine : logged ? logged.routineId : guessRoutine(routines, picks.filter((e) => e !== undefined), status?.nextRoutineId ?? null);
   const twice = alreadyIn(entry, log, picks);
 
   const pick = (i: number, ex: Exercise) => { setChosen({ ...chosen, [i]: ex }); setSwap(null); };
   const register = async () => {
     setBusy(true); setError('');
     try {
-      const names = Object.fromEntries(Object.entries(chosen).map(([i, ex]) => [log.exercises[Number(i)].name, ex.id]));
+      const names = Object.fromEntries(Object.entries(chosen).map(([i, ex]) => [log.exercises[Number(i)].name, ex.id] as const)
+        .filter(([name]) => !sameName(name, exercises ?? [])));
       await repo.receive(item.id, date, (base, prefilled) => mergeLog(base, log, picks as Exercise[], {
         routineId, isDeload: base?.exercises.length ? base.isDeload : status!.deload.active, prefilled,
       }), names);
@@ -65,18 +70,17 @@ function Received({ item, today, onDone }: { item: InboxItem; today: ISODate; on
   };
   const remove = async () => {
     if (!confirm('이 기록을 등록하지 않고 지울까요?')) return;
-    await repo.receive(item.id);
-    onDone();
+    try { await repo.receive(item.id); onDone(); } catch { setError('지우지 못했어요. 다시 눌러 주세요.'); }
   };
 
   return (
     <div className="panel" role="group" aria-label={`받은 기록 ${item.log.date}`}>
       <strong>{date ? dayTitle(date) : '날짜를 골라 주세요'}</strong>
-      <label className="setting"><span>날짜</span><input type="date" aria-label="날짜" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>
+      <label className="setting"><span>날짜</span><input type="date" aria-label="날짜" value={date} max={today} onChange={(e) => { setDate(e.target.value); setRoutine(undefined); }} /></label>
       <label className="setting"><span>루틴</span>
         <select aria-label="루틴" value={routineId ?? ''} onChange={(e) => setRoutine(e.target.value || null)}>
           <option value="">루틴 없음</option>
-          {workouts.map((r) => <option key={r.id} value={r.id}>{routineTitle(r)}</option>)}
+          {(past ? [...workouts, past] : workouts).map((r) => <option key={r.id} value={r.id}>{routineTitle(r)}</option>)}
         </select></label>
       <ul className="item-list">
         {log.exercises.map((x, i) => {
@@ -88,6 +92,7 @@ function Received({ item, today, onDone }: { item: InboxItem; today: ISODate; on
               <div className="item-fields small">
                 {ex && <div>{describe(ex, sets!)}{ex.type === 'cardio' && sets!.length > 1 ? ` 외 ${sets!.length - 1}세트` : ''}</div>}
                 {ex && !chosen[i] && !found[i].sure && <div className="warn-text">“{x.name}”(으)로 왔어요. 맞는 운동인지 확인해 주세요</div>}
+                {ex && misfit(ex, x) && <div className="warn-text">이 운동에 적을 칸이 없는 값이 있어 메모에 적어 둘게요: {misfit(ex, x)}</div>}
                 {!ex && <div className="warn-text">일지에 없는 이름이에요. 운동을 고르거나 새로 만들어 주세요</div>}
                 {(!ex || swap === i) && <ExercisePicker initial={ex ? '' : x.name} onPick={(e) => pick(i, e)} />}
               </div>

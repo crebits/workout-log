@@ -23,13 +23,14 @@ export default function App() {
   const [updated, setUpdated] = useState(false);
   useEffect(() => watchUpdate(() => setUpdated(true)), []);
   // 적던 내용을 잃지 않게 달력만 보고 있을 때 새 버전으로 바꾼다
-  const idle = tab === 'calendar' && openDate === null;
+  const [busy, setBusy] = useState(false);
+  const idle = tab === 'calendar' && openDate === null && !busy;
   useEffect(() => { if (updated && idle) reloadApp(); }, [updated, idle]);
   return (
     <div className="app">
       <main>
         <InstallGuide />
-        {tab === 'calendar' && <CalendarScreen today={today} onOpenDate={setOpenDate} />}
+        {tab === 'calendar' && <CalendarScreen today={today} onOpenDate={setOpenDate} onBusy={setBusy} />}
         {tab === 'routines' && <RoutinesScreen />}
         {tab === 'records' && <Suspense fallback={<p className="muted">불러오는 중…</p>}><RecordsScreen onOpenDate={setOpenDate} /></Suspense>}
         {tab === 'search' && <SearchScreen onOpenDate={setOpenDate} />}

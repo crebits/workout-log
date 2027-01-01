@@ -68,3 +68,32 @@ test('휴식으로 적힌 날도 운동이 든 일지가 된다', () => {
   expect(mergeLog(D({ routineId: 'rest', isDeload: true }), L([set60]), [bench], { ...opt, routineId: null }).routineId).toBeNull();
   expect(entry('2027-01-01').exercises).toEqual([]);
 });
+test('똑같은 이름이 있으면 기억한 별칭보다 먼저다', () => {
+  expect(matchName('벤치프레스', all, [], { 벤치프레스: dumbbell.id }, '2027-01-01')).toEqual({ exercise: bench, sure: true });
+});
+test('라운드 세션에 미리 채우기만 한 운동도 남지 않는다', () => {
+  const sets = [w(50, 10), w(50, 10), w(50, 10)];
+  const base = D({ sessions: [{ id: 's', kind: 'superset', mode: 'rounds', rounds: 3 }], exercises: [{ ...block(bench.id, sets), sessionId: 's' }] });
+  const prefilled = { [`s:${bench.id}`]: JSON.stringify(sets) };
+  const three = Array.from({ length: 3 }, () => ({ weight_kg: 60, reps: 8 }));
+  for (const section of ['general', 'superset'] as const) {
+    const d = mergeLog(base, L([X(three, section)]), [bench], { ...opt, prefilled });
+    expect(d.exercises).toEqual([{ ...block(bench.id, [w(60, 8), w(60, 8), w(60, 8)]), sessionId: 's' }]);
+  }
+  for (const log of [L([X(three.slice(1))]), L([X(three, 'circuit')])]) {
+    const d = mergeLog(base, log, [bench], { ...opt, prefilled });
+    expect(d.exercises).toHaveLength(1);
+    expect(d.exercises[0].sets[0]).toEqual(w(60, 8));
+    expect(d.sessions?.some((s) => s.id === 's') ?? false).toBe(false);
+  }
+});
+test('묶음 번호가 다르면 이어진 슈퍼세트를 나눈다', () => {
+  const s = (group: number): Ex => ({ ...X([{ reps: 10 }], 'superset'), group });
+  const d = mergeLog(undefined, L([s(1), s(1), s(2), s(2)]), [bench, pull, dumbbell, plank], opt);
+  expect(d.sessions).toHaveLength(2);
+  expect(d.exercises.map((b) => d.sessions!.findIndex((x) => x.id === b.sessionId))).toEqual([0, 0, 1, 1]);
+});
+test('운동에 적을 칸이 없는 값은 메모에 남긴다', () => {
+  const d = mergeLog(undefined, L([X([{ weight_kg: 24, distance_km: 0.04 }]), X([{ reps: 50 }]), set60], '힘들었다'), [dumbbell, run, bench], opt);
+  expect(d.memo).toBe('힘들었다\n덤벨 벤치프레스: 24kg 0.04km\n러닝: 50회');
+});

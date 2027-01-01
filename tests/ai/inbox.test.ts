@@ -30,3 +30,7 @@ test('앱은 서버 답을 확인하고 이상한 기록만 뺀다', () => {
   expect(checkInbox({ items: [{ id: 'a', at: 1, log }, { id: 'b', at: 2, log: {} }, 3] })).toEqual([{ id: 'a', at: 1, log }]);
   expect(checkInbox({})).toBeNull();
 });
+test('묶음 번호를 읽는다', () => {
+  expect(clean({ exercises: [{ ...bench, section: 'superset', group: 2 }] })).toMatchObject({ exercises: [{ group: 2 }] });
+  expect(clean({ exercises: [{ ...bench, group: 'a' }] })).toMatch(/group/);
+});
