@@ -1,15 +1,20 @@
 import { checkParse, checkRequest, PARSE_SCHEMA, type ParseRequest, type ParseResponse } from '../../src/ai/contract';
 import { checkListen, MAX_AUDIO } from '../../src/ai/listen';
 import { checkSuggestRequest } from '../../src/ai/suggest';
+import { addLog, clearInbox, Inbox, readInbox, type InboxSpace } from './inbox';
 import { listen } from './listen';
+import { mcp } from './mcp';
 import { suggestOnce } from './suggest';
 import { AiError, complete, type AiErrorKind, type AiRunner, type ModelSpec } from './model';
 import { modelsFrom } from './models';
 import { parsePrompt } from './parsePrompt';
 
-export interface Env { AI: AiRunner; /** wrangler secret put ACCESS_KEY */ ACCESS_KEY?: string; PARSE_MODELS: string }
+export interface Env { AI: AiRunner; /** wrangler secret put ACCESS_KEY */ ACCESS_KEY?: string; PARSE_MODELS: string; /** Claude가 기록을 보낼 때 쓰는 키. 이 키로는 앱 기능을 쓸 수 없다 */ MCP_KEY?: string; INBOX?: InboxSpace }
+export { Inbox };
 
 const ORIGINS = ['https://crebits.github.io', 'http://localhost:5173', 'http://localhost:4173'];
+const MCP_ORIGINS = ['https://claude.ai', 'https://claude.com'];
+const PATHS = ['GET /v1/check', 'POST /v1/parse', 'POST /v1/listen', 'POST /v1/suggest', 'GET /v1/inbox', 'POST /v1/inbox/done'];
 const MIN_KEY = 32;
 const MAX_BYTES = 64 * 1024;
 /** 운동 300개와 앞선 추천안까지 */
@@ -64,9 +69,10 @@ function parse(req: ParseRequest, models: ModelSpec[], ai: AiRunner): Promise<Pa
 
 async function answer(req: Request, env: Env): Promise<object | Fail> {
   const at = `${req.method} ${new URL(req.url).pathname}`;
-  if (at !== 'GET /v1/check' && at !== 'POST /v1/parse' && at !== 'POST /v1/listen' && at !== 'POST /v1/suggest') return 'path';
+  if (!PATHS.includes(at)) return 'path';
   if (!env.ACCESS_KEY || env.ACCESS_KEY.length < MIN_KEY) return 'config';
   if (!(await sameKey(req.headers.get('Authorization') ?? '', `Bearer ${env.ACCESS_KEY}`))) return 'key';
+  if (at === 'GET /v1/inbox') return env.INBOX ? readInbox(env.INBOX).catch((): Fail => 'ai') : 'config';
   let models: ModelSpec[];
   try { models = modelsFrom(env.PARSE_MODELS); } catch { return 'config'; }
   if (at === 'GET /v1/check') return { ok: true };
@@ -77,6 +83,11 @@ async function answer(req: Request, env: Env): Promise<object | Fail> {
   if (raw.byteLength > max) return 'size';
   let body: unknown;
   try { body = JSON.parse(new TextDecoder().decode(raw)); } catch { return 'request'; }
+  if (at === 'POST /v1/inbox/done') {
+    const ids = (body as { ids?: unknown } | null)?.ids;
+    if (!Array.isArray(ids) || !ids.every((i) => typeof i === 'string')) return 'request';
+    return env.INBOX ? clearInbox(env.INBOX, ids).catch((): Fail => 'ai') : 'config';
+  }
   if (at === 'POST /v1/listen') {
     const said = checkListen(body);
     if (!said) return 'request';
@@ -97,7 +108,27 @@ async function answer(req: Request, env: Env): Promise<object | Fail> {
   return ask ? parse(ask, models, env.AI) : 'request';
 }
 
+/** 날짜를 말하지 않은 기록은 한국의 오늘로 본다 */
+const seoulToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+
+/** Claude가 부르는 곳 */
+async function handleMcp(req: Request, env: Env): Promise<Response> {
+  const fail = (r: Fail) => Response.json({ error: r }, { status: STATUS[r], headers: { 'Cache-Control': 'no-store', ...(r === 'key' ? { 'WWW-Authenticate': 'Bearer' } : {}) } });
+  const origin = req.headers.get('Origin');
+  if (origin && !MCP_ORIGINS.includes(origin)) return fail('origin');
+  const { MCP_KEY: key, INBOX: inbox } = env;
+  if (!key || key.length < MIN_KEY || key === env.ACCESS_KEY || !inbox) return fail('config');
+  if (!(await sameKey(req.headers.get('Authorization') ?? '', `Bearer ${key}`))) return fail('key');
+  if (Number(req.headers.get('Content-Length') ?? 0) > MAX_BYTES) return fail('size');
+  const raw = await req.arrayBuffer();
+  if (raw.byteLength > MAX_BYTES) return fail('size');
+  const r = await mcp(req, new TextDecoder().decode(raw), seoulToday(), (log) => addLog(inbox, log));
+  r.headers.set('Cache-Control', 'no-store');
+  return r;
+}
+
 export async function handle(req: Request, env: Env): Promise<Response> {
+  if (new URL(req.url).pathname === '/mcp') return handleMcp(req, env);
   const origin = req.headers.get('Origin');
   const headers: Record<string, string> = { Vary: 'Origin', 'Cache-Control': 'no-store' };
   if (origin && !ORIGINS.includes(origin)) return Response.json({ error: 'origin' }, { status: STATUS.origin, headers });

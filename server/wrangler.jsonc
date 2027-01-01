@@ -8,6 +8,9 @@
   // 요청 기록을 Cloudflare에 쌓지 않는다. 볼 때는 `npx wrangler tail`
   "observability": { "enabled": false },
   "ai": { "binding": "AI", "remote": true },
+  // Claude가 보낸 기록을 앱이 가져갈 때까지 맡는 곳
+  "durable_objects": { "bindings": [{ "name": "INBOX", "class_name": "Inbox" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Inbox"] }],
   "vars": {
     // 부르는 순서. 바꾸기 전에 `npm run eval`로 견준다
     "PARSE_MODELS": "workers-ai:@cf/google/gemma-4-26b-a4b-it"

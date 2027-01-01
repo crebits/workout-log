@@ -5,14 +5,16 @@ import { ExerciseForm } from './ExerciseForm';
 
 const MAX = 8;
 
-export function ExercisePicker({ onPick, text, onText, sentence }: {
+export function ExercisePicker({ onPick, initial = '', text, onText, sentence }: {
   onPick(ex: Exercise): void;
+  /** 처음에 적혀 있을 이름 */
+  initial?: string;
   /** 적은 글을 밖에서 다룰 때 */
   text?: string; onText?(t: string): void;
   /** 글이 이름이 아니라 기록하는 말일 때 목록 대신 보여줄 것 */
   sentence?: ReactNode;
 }) {
-  const [own, setOwn] = useState('');
+  const [own, setOwn] = useState(initial);
   const q = text ?? own;
   const setQ = onText ?? setOwn;
   const [creating, setCreating] = useState<string | null>(null);

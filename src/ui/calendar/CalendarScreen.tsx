@@ -5,6 +5,7 @@ import { computeStatus } from '../../workout/status';
 import type { Entry, ISODate } from '../../types';
 import { DEFAULT_SETTINGS } from '../../types';
 import { Banners } from './Banners';
+import { Inbox } from './Inbox';
 import { routineTitle } from '../../workout/routineTitle';
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
@@ -38,6 +39,7 @@ export function CalendarScreen({ onOpenDate, today = todayISO() }: { onOpenDate(
         <Banners status={status} routines={routines} todayLogged={todayLogged} settings={settings}
           hasEntries={entries.length > 0} today={toLocalDate(today)} />
       )}
+      <Inbox today={today} />
       <header className="month-bar">
         <button aria-label="이전 달" onClick={() => setMonth((m) => addMonthsISO(m, -1))}>‹</button>
         <h2>{monthTitle(month)}</h2>
